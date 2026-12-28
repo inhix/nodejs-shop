@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { fontVariables } from './fonts';
@@ -17,12 +17,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Staff work in Ukrainian only, so the admin has no locale routing (ADR 0025); the copy is in
- * `messages/uk.json`. The staff pages' frame is `(staff)/layout.tsx`; `/login` has none.
+ * In the staff member's language, with no locale in the addresses (ADR 0054). The staff pages' frame
+ * is `(staff)/layout.tsx`; `/login` has none.
  */
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="uk" className={fontVariables}>
+    <html lang={await getLocale()} className={fontVariables}>
       <body className="min-h-screen antialiased">
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>

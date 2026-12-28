@@ -114,6 +114,33 @@ describe('PATCH /me (real Postgres, #400)', () => {
     expect(sessionSchema.parse(login.json()).user).toEqual(changed);
   });
 
+  it('changes the language alone, and only to one there is (#729)', async () => {
+    const session = await registered();
+    const { id } = session.user;
+    await database.db.update(users).set({ role: 'staff' }).where(eq(users.id, id));
+    const staff = sessionSchema.parse(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/auth/login',
+          payload: { email: session.user.email, password: PASSWORD },
+        })
+      ).json(),
+    );
+    // Before the second factor too: the page that asks for the code is in this language.
+    expect(await me(staff)).toMatchObject({ locale: 'uk', secondFactor: 'setup_required' });
+
+    const response = await patch(staff, { locale: 'ru' });
+
+    expect(response.statusCode).toBe(200);
+    expect(await me(staff)).toMatchObject({ ...staff.user, locale: 'ru' });
+    expect(await database.db.select().from(auditLog).where(eq(auditLog.entityId, id))).toEqual([]);
+    expect((await patch(staff, { locale: 'de' })).statusCode).toBe(400);
+    expect(await me(staff)).toMatchObject({ locale: 'ru' });
+    const anonymous = await app.inject({ method: 'PATCH', url: '/me', payload: { locale: 'uk' } });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
   it('records a new name of staff, never the phone (#477 V8)', async () => {
     const session = await registered();
     const { id } = session.user;

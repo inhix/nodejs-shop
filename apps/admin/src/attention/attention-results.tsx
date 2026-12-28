@@ -1,7 +1,7 @@
 import type { AttentionItem, AttentionList } from '@shop/contracts';
 import type { Loaded } from '@shop/next-session/api-result';
 import { Alert, AlertDescription, formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { OrderLink } from '../orders/order-link';
 import { useOrderTime } from '../orders/use-order-time';
@@ -47,6 +47,7 @@ export function AttentionResults({ cursor, loaded }: AttentionResultsProps) {
 
 function AttentionRow({ item: { kind, since, amount, order } }: { item: AttentionItem }) {
   const t = useTranslations('Attention');
+  const locale = useLocale();
   const time = useOrderTime();
   return (
     <li className={`flex flex-col gap-1 px-2 py-3 text-sm ${WHOLE_ROW.row}`}>
@@ -54,7 +55,7 @@ function AttentionRow({ item: { kind, since, amount, order } }: { item: Attentio
         <span className="font-semibold">{t(`kinds.${kind}.title`)}</span>
         {amount !== null && (
           <span className="font-medium whitespace-nowrap tabular-nums">
-            {formatMoney(amount, 'uk')}
+            {formatMoney(amount, locale)}
           </span>
         )}
       </div>

@@ -9,6 +9,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getApiClient } from '../api-client';
+import { languageCookie } from '../i18n/language-cookie';
+import { staffLanguage } from '../i18n/languages';
 import { clearedHadSessionCookie, hadSessionCookie } from './session-hint';
 import {
   invalidSignIn,
@@ -53,7 +55,7 @@ export async function signIn(_previous: SignInState, form: FormData): Promise<Si
     redirect('/no-access');
   }
   await setSession(session.data);
-  await write([hadSessionCookie()]);
+  await write([hadSessionCookie(), languageCookie(staffLanguage(session.data.user.locale))]);
   const next = staffNextPath(form.get('next'));
   // Outside any try: Next.js carries the redirect as a thrown value.
   redirect(await pathAfterPassword(session.data.token, next));

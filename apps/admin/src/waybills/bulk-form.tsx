@@ -3,7 +3,7 @@
 import type { AdminOrderSummary } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField, formatMoney } from '@shop/ui';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { OrderLink } from '../orders/order-link';
@@ -34,6 +34,7 @@ interface BulkFormProps {
  */
 export function BulkForm({ orders, empty }: BulkFormProps) {
   const t = useTranslations('BulkWaybills');
+  const locale = useLocale();
   const tParcel = useTranslations('Waybill');
   const tOrders = useTranslations('Orders');
   const [state, run, pending] = useActionState(send, {});
@@ -88,7 +89,8 @@ export function BulkForm({ orders, empty }: BulkFormProps) {
                   <div className="text-muted-foreground">
                     <div>{order.city ?? tOrders('noCity')}</div>
                     <div>
-                      {formatMoney(order.total, 'uk')} · {tOrders(`methods.${order.paymentMethod}`)}
+                      {formatMoney(order.total, locale)} ·{' '}
+                      {tOrders(`methods.${order.paymentMethod}`)}
                     </div>
                   </div>
                   <div

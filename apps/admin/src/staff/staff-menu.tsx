@@ -15,6 +15,8 @@ interface StaffMenuProps {
   role: Role;
   /** Who is signed in. */
   account: ReactNode;
+  /** The button that changes the admin's language. */
+  language: ReactNode;
   signOut: ReactNode;
 }
 
@@ -26,7 +28,7 @@ export function StaffMenu(props: StaffMenuProps) {
   return <MenuDialog key={usePathname()} {...props} />;
 }
 
-function MenuDialog({ role, account, signOut }: StaffMenuProps) {
+function MenuDialog({ role, account, language, signOut }: StaffMenuProps) {
   const t = useTranslations('Shell');
   const [open, setOpen] = useState(false);
   return (
@@ -56,6 +58,7 @@ function MenuDialog({ role, account, signOut }: StaffMenuProps) {
               {t('security')}
             </Link>
           </DialogClose>
+          {language}
           {signOut}
         </div>
       </DialogContent>

@@ -18872,6 +18872,9 @@
                 "type": "null"
               }
             ]
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale"
           }
         },
         "additionalProperties": false,

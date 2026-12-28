@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 
+import { LanguageButton } from '../i18n/language-button';
 import { Assistant } from '../assistant/assistant';
 import { SignOutButton } from './sign-out-button';
 import { StaffMenu } from './staff-menu';
@@ -34,13 +35,19 @@ export async function StaffShell({ user, children }: StaffShellProps) {
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b bg-background print:static">
         <div className="flex h-14 items-center gap-x-1 px-2 md:justify-between md:gap-x-4 md:px-4">
-          <StaffMenu role={user.role} account={account} signOut={<SignOutButton />} />
+          <StaffMenu
+            role={user.role}
+            account={account}
+            language={<LanguageButton />}
+            signOut={<SignOutButton />}
+          />
           <span className="shrink-0 text-lg font-semibold">{t('App.name')}</span>
           <div className="flex min-w-0 items-center gap-x-3 text-sm max-md:hidden">
             <span className="truncate">{account}</span>
             <Link href="/security" className="underline underline-offset-4">
               {t('Shell.security')}
             </Link>
+            <LanguageButton />
             <SignOutButton />
           </div>
         </div>

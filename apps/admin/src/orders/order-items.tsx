@@ -1,6 +1,7 @@
 import type { AdminOrder } from '@shop/contracts';
 import { formatMoney, formatQuantity, perMetre } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { Locale } from 'next-intl';
 
 import { OrderSection } from './order-section';
 
@@ -9,6 +10,7 @@ type Item = AdminOrder['items'][number];
 /** What to pack, as it was bought, and what the customer pays for it. */
 export function OrderItems({ order }: { order: AdminOrder }) {
   const t = useTranslations('Order');
+  const locale = useLocale();
   const total = 'flex justify-between gap-4';
   return (
     <OrderSection id="order-items" title={t('items')}>
@@ -24,9 +26,11 @@ export function OrderItems({ order }: { order: AdminOrder }) {
               </div>
             </div>
             <div className="shrink-0 text-right tabular-nums">
-              <div className="font-medium">{formatQuantity(item.measure, item.quantity, 'uk')}</div>
-              <div className="text-muted-foreground">{price(item)}</div>
-              <div>{formatMoney(item.lineTotal, 'uk')}</div>
+              <div className="font-medium">
+                {formatQuantity(item.measure, item.quantity, locale)}
+              </div>
+              <div className="text-muted-foreground">{price(item, locale)}</div>
+              <div>{formatMoney(item.lineTotal, locale)}</div>
             </div>
           </li>
         ))}
@@ -36,7 +40,7 @@ export function OrderItems({ order }: { order: AdminOrder }) {
           <>
             <div className={total}>
               <dt>{t('subtotal')}</dt>
-              <dd>{formatMoney(order.subtotal, 'uk')}</dd>
+              <dd>{formatMoney(order.subtotal, locale)}</dd>
             </div>
             <div className={total}>
               <dt>
@@ -44,19 +48,19 @@ export function OrderItems({ order }: { order: AdminOrder }) {
                   ? t('discount')
                   : t('discountCode', { code: order.discountCode })}
               </dt>
-              <dd>−{formatMoney(order.discount, 'uk')}</dd>
+              <dd>−{formatMoney(order.discount, locale)}</dd>
             </div>
           </>
         )}
         {order.shipping.amount > 0 && (
           <div className={total}>
             <dt>{t('shipping')}</dt>
-            <dd>{formatMoney(order.shipping, 'uk')}</dd>
+            <dd>{formatMoney(order.shipping, locale)}</dd>
           </div>
         )}
         <div className={`${total} text-base font-semibold`}>
           <dt>{t('total')}</dt>
-          <dd>{formatMoney(order.total, 'uk')}</dd>
+          <dd>{formatMoney(order.total, locale)}</dd>
         </div>
       </dl>
     </OrderSection>
@@ -64,8 +68,8 @@ export function OrderItems({ order }: { order: AdminOrder }) {
 }
 
 /** Fabric by the metre, everything else by the piece. */
-function price(item: Item): string {
+function price(item: Item, locale: Locale): string {
   return item.pricePerMetre === null
-    ? formatMoney(item.unitPrice, 'uk')
-    : `${formatMoney(item.pricePerMetre, 'uk')}${perMetre('uk')}`;
+    ? formatMoney(item.unitPrice, locale)
+    : `${formatMoney(item.pricePerMetre, locale)}${perMetre(locale)}`;
 }

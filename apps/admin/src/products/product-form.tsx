@@ -83,6 +83,7 @@ export function ProductForm({
           <InLanguage language="uk">
             <FormField
               {...field('nameUk')}
+              lang="uk"
               defaultValue={values.nameUk}
               maxLength={200}
               autoComplete="off"
@@ -90,6 +91,7 @@ export function ProductForm({
             />
             <RichTextField
               {...field('descriptionUk')}
+              lang="uk"
               defaultValue={values.descriptionUk}
               disabled={pending}
             />

@@ -1,12 +1,13 @@
 'use client';
 
-import { INFO_LINE_MAX } from '@shop/contracts';
+import { INFO_LINE_MAX, LOCALES } from '@shop/contracts';
 import type { AdminInfoLine } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
+import { fieldIn } from '../staff/languages';
 import { keepingTyped } from '../staff/lost-answer';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
@@ -67,6 +68,7 @@ export function InfoLineForm({ line }: { line: AdminInfoLine }) {
             label={t(`fields.${name}`)}
             defaultValue={values[name]}
             autoComplete="off"
+            lang={LOCALES.find((language) => name === fieldIn(language, 'line'))}
             maxLength={name === 'link' ? 500 : INFO_LINE_MAX}
             error={state.errors?.includes(name) === true ? t(`errors.${name}`) : undefined}
             hint={

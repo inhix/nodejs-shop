@@ -1,7 +1,7 @@
 import type { SalesReport as Report } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { useProductWords } from '../products/use-product-words';
 import { WHOLE_ROW } from '../staff/whole-row';
@@ -11,6 +11,7 @@ import { SalesChart } from './sales-chart';
 /** A period's sales: the total, the days as bars and as a table, and the best sellers. */
 export function SalesReport({ report }: { report: Report }) {
   const t = useTranslations('Reports');
+  const locale = useLocale();
   const { total, days, products } = report;
   if (total.orders === 0) return <p className="py-8 text-muted-foreground">{t('empty')}</p>;
   return (
@@ -20,7 +21,7 @@ export function SalesReport({ report }: { report: Report }) {
           {t('byDay')}
         </h2>
         <div>
-          <p className="text-3xl font-semibold tabular-nums">{formatMoney(total.amount, 'uk')}</p>
+          <p className="text-3xl font-semibold tabular-nums">{formatMoney(total.amount, locale)}</p>
           <p className="text-sm text-muted-foreground">{t('orders', { count: total.orders })}</p>
         </div>
         <SalesChart days={days} />
@@ -46,10 +47,10 @@ export function SalesReport({ report }: { report: Report }) {
               {[...days].reverse().map((day) => (
                 <tr key={day.day}>
                   <th scope="row" className="py-2 text-left font-normal">
-                    {dayName(day.day)}
+                    {dayName(day.day, locale)}
                   </th>
                   <td className="py-2 text-right">{day.orders}</td>
-                  <td className="py-2 text-right">{formatMoney(day.amount, 'uk')}</td>
+                  <td className="py-2 text-right">{formatMoney(day.amount, locale)}</td>
                 </tr>
               ))}
             </tbody>
@@ -64,6 +65,7 @@ export function SalesReport({ report }: { report: Report }) {
 
 function BestSellers({ products }: { products: Report['products'] }) {
   const t = useTranslations('Reports');
+  const locale = useLocale();
   const { amount } = useProductWords();
   if (products.length === 0) return null;
   return (
@@ -104,7 +106,7 @@ function BestSellers({ products }: { products: Report['products'] }) {
                 {amount(measure, quantity)}
               </td>
               <td className="py-2 pl-4 text-right whitespace-nowrap tabular-nums">
-                {formatMoney(money, 'uk')}
+                {formatMoney(money, locale)}
               </td>
             </tr>
           ))}
