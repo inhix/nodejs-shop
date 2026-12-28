@@ -130,7 +130,8 @@ of a media origin that resizes: the real shop runs without AWS (ADR 0043).
   data is kept (ADR 0015, #601).
 - **A photo that cannot be read** (damaged, or over 50 megapixels) gets a row without widths and stays as
   it is. The job fails once, so staff get one alert, and the log names the file.
-- **The originals stay,** so other sizes can be made later: delete the rows, and the job makes them again.
+- **The originals stay,** so other sizes can be made later: raise `PHOTO_SIZES_VERSION`, and the job makes
+  them again (#715; until then by deleting the rows). The older copies stay in use meanwhile.
 - **`sharp` runs in the worker only** and one photo at a time. An ordinary 48 megapixel JPEG takes 2.5 s
   and 260 MB there, but a progressive JPEG or an interlaced PNG is opened whole: up to 765 MB at 50
   megapixels, and at 100 the worker ran out of its 1 GB. Hence the limit (#686).
@@ -161,3 +162,14 @@ with the original as `src`: shown while there are no copies.
   names are random, and search engines are told to ignore them.
 - **No firewall and no visitor logs:** only pictures the shop shows to everybody are here. Both would cost
   money, and logs would collect IP addresses.
+
+### 2026-12-28: a large copy of products' photos (#715)
+
+For the large view on the product page, where customers look at the weave, a product's photo also gets a copy
+of 2400 px, or its own size between 1200 and 2400.
+
+- **Apart from `copies`, as `large`:** among them, a sharp screen would load it for the product page itself.
+- **Quality 75:** it is seen enlarged. Measured on generated woven cloth with noise, from 12 megapixels: 0.7
+  to 2 MB, against 1.2 to 2.7 MB at quality 85. The original can have 10 MB.
+- **Photos from before** get it from the same job, newest first (`photo_sizes.version`). One that cannot be
+  read any more keeps the copies it has.

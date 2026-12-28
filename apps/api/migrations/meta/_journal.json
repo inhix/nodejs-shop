@@ -582,6 +582,13 @@
       "when": 1798425894827,
       "tag": "0082_mushy_ultimates",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798447955588,
+      "tag": "0083_woozy_makkari",
+      "breakpoints": true
     }
   ]
 }

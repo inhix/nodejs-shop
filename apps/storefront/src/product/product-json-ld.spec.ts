@@ -49,7 +49,13 @@ const product: ProductDetail = {
     },
   ],
   images: [
-    { url: 'https://media.example.com/products/1.webp', copies: [], alt: null, variantId: null },
+    {
+      url: 'https://media.example.com/products/1.webp',
+      copies: [],
+      large: null,
+      alt: null,
+      variantId: null,
+    },
   ],
 };
 

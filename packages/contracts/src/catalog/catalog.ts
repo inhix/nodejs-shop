@@ -80,6 +80,11 @@ export const productImageSchema = z
     /** The original, as staff uploaded it. */
     url: httpUrlSchema,
     copies: z.array(photoCopySchema),
+    /**
+     * A copy of up to 2400 pixels, to look closely (#715); load it only then. Null until it is made,
+     * and for a photo that has no more than its largest copy shows.
+     */
+    large: photoCopySchema.nullable(),
     alt: z.string().nullable(),
     variantId: z.uuid().nullable(),
   })

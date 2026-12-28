@@ -103,7 +103,15 @@ describe('product detail', () => {
         inStock: true,
       },
     ],
-    images: [{ url: 'https://cdn.example.com/a.webp', copies: [], alt: null, variantId: null }],
+    images: [
+      {
+        url: 'https://cdn.example.com/a.webp',
+        copies: [],
+        large: null,
+        alt: null,
+        variantId: null,
+      },
+    ],
   };
 
   it('accepts a product with text resolved to one language', () => {
@@ -171,7 +179,7 @@ describe('what the storefront and the user endpoints expose', () => {
         'images',
       ],
     ],
-    ['ProductImage', productImageSchema, ['url', 'copies', 'alt', 'variantId']],
+    ['ProductImage', productImageSchema, ['url', 'copies', 'large', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],
     [
       'CategoryDetail',

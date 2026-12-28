@@ -329,6 +329,8 @@ export const photoSizes = pgTable(
     widths: integer().array().notNull(),
     /** Set while the copies are being made. One left behind means the worker stopped on it (#686). */
     startedAt: timestamp({ withTimezone: true }),
+    /** Which set of sizes was made; under `PHOTO_SIZES_VERSION` they are made again (#715). */
+    version: integer().notNull().default(1),
     ...timestamps(),
   },
   (table) => [check('photo_sizes_widths_positive', sql`0 < ALL(${table.widths})`)],
