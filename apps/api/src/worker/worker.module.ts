@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
+import { createErrorReporter } from '@shop/error-reports';
 import { LoggerModule, PinoLogger } from 'nestjs-pino';
+
+import { ErrorReportsModule } from '../logging/error-reports.module.js';
 import type { DestinationStream } from 'pino';
 import type { Pool } from 'pg';
 
@@ -128,10 +131,12 @@ export interface WorkerModuleOptions {
 @Module({})
 export class WorkerModule {
   static forRoot(config: AppConfig, options: WorkerModuleOptions = {}): DynamicModule {
-    const logger = pinoOptions(config, 'worker');
+    const reporter = createErrorReporter({ ...config, app: 'worker' });
+    const logger = pinoOptions(config, reporter);
     return {
       module: WorkerModule,
       imports: [
+        ErrorReportsModule.forRoot(reporter),
         LoggerModule.forRoot({
           pinoHttp:
             options.logDestination === undefined ? logger : [logger, options.logDestination],

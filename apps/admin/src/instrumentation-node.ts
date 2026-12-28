@@ -1,7 +1,5 @@
-import { createErrorReporter } from '@shop/error-reports';
-import type { ErrorReporter } from '@shop/error-reports';
-
 import { ConfigValidationError, getConfig } from './config';
+import { reportError } from './report-error';
 
 /**
  * Next.js only logs errors thrown during startup and keeps serving 500s. Invalid config must
@@ -19,8 +17,6 @@ export function validateConfigOrExit(): void {
   }
 }
 
-let reporter: ErrorReporter | undefined;
-
 /**
  * Next.js also passes the request, with its address and headers: neither may be reported. The
  * digest is in the server's log beside the error's own message.
@@ -29,8 +25,7 @@ export function reportRequestError(
   error: unknown,
   context: { readonly routePath: string; readonly routeType: string },
 ): void {
-  reporter ??= createErrorReporter({ ...getConfig(), app: 'admin' });
-  reporter.report({
+  reportError({
     error,
     text: 'A request failed',
     tags: {

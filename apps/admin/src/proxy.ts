@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { getConfig, imageOrigins } from './config';
+import { reportError } from './report-error';
 import { contentSecurityPolicy } from './security/content-security-policy';
 import { HAD_SESSION_COOKIE } from './staff/session-hint';
 
@@ -31,6 +32,16 @@ function pageContentSecurityPolicy(): string {
  * (ADR 0012), and pages get their Content-Security-Policy (ADR 0027), as in the storefront.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  try {
+    return await answer(request);
+  } catch (error) {
+    // Next.js tells `onRequestError` about pages only (#686 C1).
+    reportError({ error, text: 'The proxy failed', tags: { kind: 'proxy' } });
+    throw error;
+  }
+}
+
+async function answer(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
   const signedIn = secretTokenSchema.safeParse(request.cookies.get(SESSION_COOKIE)?.value).success;
   if (!signedIn && !PUBLIC_PAGES.has(pathname)) {
