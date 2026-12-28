@@ -6,6 +6,7 @@ import {
   adminProductSchema,
   adminVariantSchema,
   bulkProductPreviewSchema,
+  bulkProductResponseSchema,
   cartSchema,
   storeCategoryListSchema,
   problemDetailsSchema,
@@ -290,6 +291,114 @@ describe('sale prices (#752, real Postgres)', () => {
         ],
       });
       expect(saved.json()).toMatchObject({ results: [{ outcome: 'invalid' }] });
+    });
+  });
+
+  describe('a sale for many products', () => {
+    const SALES = '/admin/products/bulk/preview';
+    const save = async (products: object[]) => {
+      const response = await admin('POST', '/admin/products/bulk', { products });
+      expect(response.statusCode, response.body).toBe(200);
+      return bulkProductResponseSchema.parse(response.json()).results;
+    };
+    const look = async (ids: string[], bulk: object | null) => {
+      const change = { field: 'sale', sale: bulk };
+      const response = await admin('POST', SALES, { products: { ids }, change });
+      expect(response.statusCode, response.body).toBe(200);
+      const { items } = bulkProductPreviewSchema.parse(response.json());
+      return ids.map((id) => items.find(({ productId }) => productId === id));
+    };
+    const days = { startsOn: day(0), endsOn: day(5) };
+    const percent = (basisPoints: number) => ({
+      discount: { how: 'percent', basisPoints },
+      ...days,
+    });
+    type Item = Awaited<ReturnType<typeof look>>[number];
+    const editOf = (item: Item, when: 'before' | 'after') => ({
+      productId: item?.productId,
+      version: item?.version,
+      variants: item?.variants.map(({ id, version, sale: sales }) => ({
+        id,
+        version: when === 'after' ? version : version + 1,
+        sale: sales?.[when],
+      })),
+    });
+
+    it('shows it, saves it, puts the old one back and ends it', async () => {
+      const cloth = await created({
+        variants: [fabric(25_050), fabric(30_000, { sale: sale(28_000, 1, 2) })],
+      });
+      const button = await created({ variants: [piece(9_990)] });
+      const cheap = await created({ variants: [piece(500)] });
+      const [first20, second20, tooCheap] = await look(
+        [cloth.id, button.id, cheap.id],
+        percent(-2_000),
+      );
+      // From the normal price, to a whole hryvnia; the sale it had is replaced.
+      expect(first20?.variants).toMatchObject([
+        {
+          before: uah(25_050),
+          after: uah(25_050),
+          sale: { before: null, after: { price: uah(20_000), ...days } },
+        },
+        { sale: { before: sale(28_000, 1, 2), after: { price: uah(24_000), ...days } } },
+      ]);
+      expect(second20?.variants[0]?.sale?.after?.price).toEqual(uah(8_000));
+      expect(tooCheap?.problem).toBeNull();
+      const [rounded] = await look([cheap.id], percent(-500));
+      expect(rounded).toMatchObject({ problem: 'sale_not_lower', variants: [] });
+
+      const saved = await save([editOf(first20, 'after'), editOf(second20, 'after')]);
+      expect(saved.map(({ outcome }) => outcome)).toEqual(['changed', 'changed']);
+      expect((await page(cloth.slug)).variants.map((v) => v.pricePerMetre)).toEqual([
+        uah(20_000),
+        uah(24_000),
+      ]);
+      expect((await look([cloth.id], percent(-2_000)))[0]?.problem).toBe('unchanged');
+
+      await save([editOf(first20, 'before')]);
+      const back = adminProductSchema.parse(
+        (await admin('GET', `/admin/products/${cloth.id}`)).json(),
+      );
+      expect(back.variants.map((v) => v.sale)).toMatchObject([
+        null,
+        { pricePerMetre: uah(28_000), state: 'planned' },
+      ]);
+
+      const [over, none] = await look([cloth.id, cheap.id], null);
+      expect(over?.variants).toHaveLength(1);
+      expect(none?.problem).toBe('unchanged');
+      await save([editOf(over, 'after')]);
+      expect((await look([cloth.id], null))[0]?.problem).toBe('unchanged');
+    });
+
+    it('refuses one that raises, is over or has its days the wrong way round', async () => {
+      const { id } = await created({ variants: [piece(50_000)] });
+      const status = async (bulk: object) =>
+        (
+          await admin('POST', SALES, {
+            products: { ids: [id] },
+            change: { field: 'sale', sale: bulk },
+          })
+        ).statusCode;
+      expect(await status(percent(1_000))).toBe(400);
+      expect(await status({ ...percent(-1_000), startsOn: day(3), endsOn: day(2) })).toBe(400);
+      expect(await status({ ...percent(-1_000), startsOn: day(-3), endsOn: day(-1) })).toBe(409);
+      const higher = { discount: { how: 'fixed', amount: 60_000 }, ...days };
+      expect((await look([id], higher))[0]?.problem).toBe('sale_not_lower');
+    });
+
+    it('says which product was refused because its price fell since the look', async () => {
+      const product = await created({ variants: [fabric(50_000)] });
+      const [item] = await look([product.id], percent(-1_000));
+      const cheaper = await patched(first(product), { pricePerMetre: uah(40_000) });
+      const edit = editOf(item, 'after');
+      const [stale] = await save([edit]);
+      expect(stale?.outcome).toBe('stale_version');
+      const [invalid] = await save([
+        { ...edit, variants: edit.variants?.map((v) => ({ ...v, version: cheaper.version })) },
+      ]);
+      expect(invalid?.outcome).toBe('invalid');
     });
   });
 

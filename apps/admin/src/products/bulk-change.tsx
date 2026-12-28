@@ -14,7 +14,7 @@ import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { previewBulk, saveBulk } from './bulk-actions';
 import type { BulkProblem } from './bulk-actions';
-import { BULK_FIELDS, changeIn, editsOf, PRICE_WAYS, textIn, undoOf } from './bulk-edit';
+import { BULK_FIELDS, changeIn, editsOf, PRICE_WAYS, SALE_WAYS, textIn, undoOf } from './bulk-edit';
 import type { BulkSelection, ChangeMistake } from './bulk-edit';
 import { BulkPreview } from './bulk-preview';
 import { BulkResult } from './bulk-result';
@@ -153,7 +153,20 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
   const [answer, setAnswer] = useState<{ errors?: { mistake: ChangeMistake } }>({});
   const form = useFirstInvalid(answer, busy);
   const mistake = answer.errors?.mistake;
-  const priced = shape.field === 'price' || shape.field === 'samplePrice';
+  const onSale = shape.field === 'sale';
+  const priced = onSale || shape.field === 'price' || shape.field === 'samplePrice';
+  const day = (name: 'startsOn' | 'endsOn') => {
+    const wrong =
+      name === 'startsOn'
+        ? mistake === 'startsOn'
+        : mistake === 'endsOn' || mistake === 'endsBefore' || mistake === 'dayOver';
+    return {
+      name,
+      label: t(name),
+      type: 'date',
+      error: wrong && mistake !== undefined ? t(`mistakes.${mistake}`) : undefined,
+    };
+  };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     void onPreview(new FormData(event.currentTarget)).then((found) => {
@@ -169,7 +182,7 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
         const typed = new FormData(currentTarget);
         const field = textIn(typed, 'field');
         // The other price has its own list of ways, which starts from the top.
-        const way = field === shape.field ? textIn(typed, 'way') || shape.way : 'percentUp';
+        const way = field === shape.field ? textIn(typed, 'way') || shape.way : firstWay(field);
         setShape({ field, way });
         setAnswer({});
         onEdit();
@@ -204,12 +217,16 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
             key={shape.field}
             name="way"
             label={t('way')}
-            value="percentUp"
+            value={firstWay(shape.field)}
             options={[
-              ...PRICE_WAYS.map((way) => ({ value: way, label: t(`ways.${way}`) })),
+              ...(onSale ? SALE_WAYS : PRICE_WAYS).map((way) => ({
+                value: way,
+                label: t(`ways.${way}`),
+              })),
               ...(shape.field === 'samplePrice'
                 ? [{ value: 'remove', label: t('ways.remove') }]
                 : []),
+              ...(onSale ? [{ value: 'remove', label: t('ways.endSale') }] : []),
             ]}
           />
         )}
@@ -227,6 +244,15 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
             }
           />
         )}
+        {onSale && shape.way !== 'remove' && (
+          <>
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              <FormField {...day('startsOn')} />
+              <FormField {...day('endsOn')} />
+            </div>
+            <p className="text-sm text-muted-foreground">{t('saleHint')}</p>
+          </>
+        )}
         <Button type="submit" className="h-10 self-start px-4">
           {busy ? t('working') : t('preview')}
         </Button>
@@ -234,6 +260,9 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
     </form>
   );
 }
+
+/** The way a list of ways starts with. */
+const firstWay = (field: string) => (field === 'sale' ? 'percentDown' : 'percentUp');
 
 interface StepHeadingProps {
   id?: string;

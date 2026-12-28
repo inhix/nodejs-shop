@@ -92,6 +92,38 @@ describe('changeIn', () => {
     expect(price('remove', '', 'samplePrice')).toEqual({ field: 'samplePrice', change: null });
   });
 
+  it('reads a sale, which only lowers and needs both its days (#752)', () => {
+    const sale = (fields: Record<string, string>) =>
+      changeIn(
+        form({
+          field: 'sale',
+          way: 'percentDown',
+          number: '20',
+          startsOn: '2027-01-08',
+          endsOn: '2027-01-15',
+          ...fields,
+        }),
+        '2027-01-10',
+      );
+    const days = { startsOn: '2027-01-08', endsOn: '2027-01-15' };
+    expect(sale({})).toEqual({
+      field: 'sale',
+      sale: { discount: { how: 'percent', basisPoints: -2_000 }, ...days },
+    });
+    expect(sale({ way: 'fixed', number: '99,90' })).toEqual({
+      field: 'sale',
+      sale: { discount: { how: 'fixed', amount: 9_990 }, ...days },
+    });
+    expect(changeIn(form({ field: 'sale', way: 'remove' }))).toEqual({ field: 'sale', sale: null });
+    expect(sale({ way: 'percentUp' })).toBe('number');
+    expect(sale({ number: '' })).toBe('number');
+    expect(sale({ startsOn: '' })).toBe('startsOn');
+    expect(sale({ endsOn: '' })).toBe('endsOn');
+    expect(sale({ endsOn: '2027-01-07' })).toBe('endsBefore');
+    expect(sale({ startsOn: '2027-01-01', endsOn: '2027-01-09' })).toBe('dayOver');
+    expect(sale({ endsOn: '2027-01-10' })).toMatchObject({ field: 'sale' });
+  });
+
   it('says what makes no sense', () => {
     for (const number of ['', '0', 'десять', '-5', '7,555']) {
       expect(price('percentUp', number), number).toBe('number');
@@ -148,6 +180,40 @@ describe('what is sent', () => {
     expect(undoOf([sample], [done])).toEqual([
       { productId: OTHER, version: 8, samplePrice: null, variants: [] },
     ]);
+  });
+
+  it('sends a new sale, and puts the old one or none back (#752)', () => {
+    const days = { startsOn: '2027-01-08', endsOn: '2027-01-15' };
+    const [now, old] = [
+      { price: uah(20_000), ...days },
+      { price: uah(18_000), ...days },
+    ];
+    const item: BulkProductPreviewItem = {
+      ...PRICED,
+      variants: [
+        { ...variant(ID, 'L-1', 23_900, 23_900), sale: { before: null, after: now } },
+        { ...variant(OTHER, 'L-2', 23_900, 23_900), sale: { before: old, after: now } },
+      ],
+    };
+    expect(editsOf([item])[0]?.variants).toEqual([
+      { id: ID, version: 3, sale: now },
+      { id: OTHER, version: 3, sale: now },
+    ]);
+    const done = {
+      productId: ID,
+      outcome: 'changed' as const,
+      version: 7,
+      variants: [
+        { id: ID, version: 4 },
+        { id: OTHER, version: 4 },
+      ],
+    };
+    expect(undoOf([item], [done])[0]?.variants).toEqual([
+      { id: ID, version: 4, sale: null },
+      { id: OTHER, version: 4, sale: old },
+    ]);
+    // The same prices, but not the same sale before: two lines.
+    expect(priceLines(item).map(({ skus }) => skus)).toEqual([['L-1'], ['L-2']]);
   });
 
   it('shows one line for the colours that cost the same', () => {

@@ -36,6 +36,10 @@ that it never promises too much, and the last day. The API works these out. `/sa
 `onSale=true`, where each product is shown with its cheapest variant on sale. The menu links to it only
 while something is on sale; starting or ending a sale therefore renews every page of the shop, not only the product's.
 
+**Bulk editing** (ADR 0051) gives a sale to up to 200 products: a percent or an amount off the normal price,
+rounded to a whole hryvnia, or one price for all, and the days. The new sale replaces the one a variant has;
+"Прибрати знижку" ends those that are on or planned.
+
 **A job one minute after midnight** tells the storefront to forget its pages when a sale started or ended.
 Without it, pages would show the old price for up to five minutes. The cart and the checkout are never late.
 

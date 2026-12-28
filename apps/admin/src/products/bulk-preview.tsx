@@ -1,12 +1,13 @@
 'use client';
 
-import type { BulkProductPreviewItem } from '@shop/contracts';
+import type { BulkProductPreviewItem, Money } from '@shop/contracts';
 import { Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import type { CategoryOption } from '../categories/category-tree';
 import { priceLines } from './bulk-edit';
+import type { PreviewSale } from './bulk-edit';
 import { useProductWords } from './use-product-words';
 
 interface BulkPreviewProps {
@@ -97,13 +98,22 @@ function NewValues({
 }: Pick<BulkPreviewProps, 'categories'> & { item: BulkProductPreviewItem }) {
   const t = useTranslations('BulkProducts');
   const tStatus = useTranslations('ProductStatus');
-  const { money } = useProductWords();
+  const { day, money } = useProductWords();
   const { before, after, measure } = item;
   const lines = priceLines(item);
   if (lines.length > 0) {
-    return lines.map(({ before: old, after: next, skus }) => (
+    // "500,00 ₴/м → 400,00 ₴/м, 08.01.2027 – 15.01.2027"; without a sale, the normal price.
+    const onSale = (sale: PreviewSale | undefined, normal: Money) =>
+      sale === null || sale === undefined
+        ? money(normal, measure)
+        : t('onSale', {
+            price: money(sale.price, measure),
+            from: day(sale.startsOn),
+            to: day(sale.endsOn),
+          });
+    return lines.map(({ before: old, after: next, sale, skus }) => (
       <span key={skus[0]} className="flex flex-wrap gap-x-2">
-        <Change from={money(old, measure)} to={money(next, measure)} />
+        <Change from={onSale(sale?.before, old)} to={onSale(sale?.after, next)} />
         {lines.length > 1 && <span className="text-muted-foreground">{skus.join(', ')}</span>}
       </span>
     ));
