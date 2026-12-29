@@ -18,12 +18,15 @@ import type { CheckoutSession } from './checkout-session';
 import { applyDiscount } from './discount-actions';
 import type { AwaitingPayment } from './order-access';
 import { DiscountBox } from './discount-box';
+import { keepingCheckout } from './lost-order-answer';
 import { placeOrder } from './order-actions';
 import { DeliveryChoice } from './delivery-choice';
 import type { RememberedPoint } from './delivery-choice';
 import { PaymentChoice } from './payment-choice';
 import type { CodBlock } from './payment-choice';
 import { ProviderForm } from './provider-form';
+
+const send = keepingCheckout(placeOrder);
 
 export interface CheckoutPrefill {
   readonly firstName?: string;
@@ -76,7 +79,7 @@ export function CheckoutForm({
 }: CheckoutFormProps) {
   const t = useTranslations('Checkout');
   const locale = useLocale();
-  const [state, action, pending] = useActionState(placeOrder, { at: 0, key: initialKey });
+  const [state, action, pending] = useActionState(send, { at: 0, key: initialKey });
   const form = useRef<HTMLFormElement>(null);
   const formId = useId();
   const [firstSession] = useState(session);

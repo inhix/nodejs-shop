@@ -6,9 +6,12 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useActionState, useState } from 'react';
 
 import { checkoutError } from './checkout-errors';
+import { keepingPayment } from './lost-order-answer';
 import { payOrder } from './order-actions';
 import { PaymentChoice } from './payment-choice';
 import { ProviderForm } from './provider-form';
+
+const send = keepingPayment(payOrder);
 
 /**
  * "Оплатити" on the order page (#328, decision 2): a new card payment attempt for an order still
@@ -25,7 +28,7 @@ export function OrderPayForm({
 }) {
   const t = useTranslations('Checkout');
   const locale = useLocale();
-  const [state, action, pending] = useActionState(payOrder, { at: 0, key: initialKey });
+  const [state, action, pending] = useActionState(send, { at: 0, key: initialKey });
   const [provider, setProvider] = useState(
     providers.length === 1 ? `card:${providers[0] ?? ''}` : '',
   );
@@ -48,7 +51,11 @@ export function OrderPayForm({
       />
       {refusal !== undefined && (
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{t(`errors.${refusal.key}`, { total: '' })}</AlertDescription>
+          <AlertDescription>
+            {refusal.key === 'connectionLost'
+              ? t('payConnectionLost')
+              : t(`errors.${refusal.key}`, { total: '' })}
+          </AlertDescription>
         </Alert>
       )}
       <Button type="submit" className="h-12 self-start px-6" disabled={pending || provider === ''}>
