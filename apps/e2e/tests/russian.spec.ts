@@ -109,7 +109,10 @@ test('lists mark the names that have no Russian translation as Ukrainian (#773)'
   const newest = page
     .getByRole('region', { name: 'Новинки' })
     .getByRole('link', { name: /від|от/ });
-  await marked(newest.getByText(/^(Тканина|Батист) \d+$/).first()).toHaveAttribute('lang', 'uk');
+  await marked(newest.getByText(/^(Тканина|Батист|Сатин) \d+$/).first()).toHaveAttribute(
+    'lang',
+    'uk',
+  );
 
   const search = page.getByRole('combobox', { name: 'Поиск товаров' });
   await hydrated(search);
