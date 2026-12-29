@@ -13,12 +13,13 @@ import {
   storeProductListSchema,
 } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories as categoriesTable, productImages } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
+import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -383,10 +384,10 @@ describe('storefront catalog (real Postgres)', () => {
       return items.find((item) => item.id === shop.id)?.priceFrom?.amount;
     };
 
-    // Filters, order and pages go by the price shown.
+    // Filters, order and pages go by the price shown; what is sold out comes last (#779).
     expect(await prices('sort=price_asc')).toEqual([
-      [soldOut.id, 300],
       [cheapSoldOut.id, 500],
+      [soldOut.id, 300],
     ]);
     expect(await prices('inStock=true&maxPrice=400')).toEqual([]);
     expect((await list(`${url}&inStock=true&maxPrice=400`)).total).toBe(0);
@@ -653,10 +654,32 @@ describe('storefront catalog (real Postgres)', () => {
       }
     });
 
-    it('sorts newest first by default', async () => {
-      expect(await allPages(`category=${shop.slug}`)).toEqual(
-        byPrice.map((product) => product.id).toReversed(),
-      );
+    it('sorts newest first by default, and what is sold out last (#779)', async () => {
+      const [first, second, third, fourth, fifth] = byPrice.map((product) => product.id);
+      expect(await allPages(`category=${shop.slug}`)).toEqual([
+        fifth,
+        third,
+        first,
+        fourth,
+        second,
+      ]);
+    });
+
+    it('goes on where the page ended when a product sells out in between (#779)', async () => {
+      const category = await newCategory('Розкупили', undefined, null);
+      const made: AdminProduct[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        made.push(await newProduct(category.id, [100], { stock: 1 }));
+      }
+      const [a, b, c, d] = made.map((product) => product.id);
+      const page = await list(`category=${category.slug}&limit=2`);
+      expect(page.items.map((item) => item.id)).toEqual([d, c]);
+      await database.db
+        .update(stockLevels)
+        .set({ onHand: 0 })
+        .where(inArray(stockLevels.variantId, made[1]?.variants.map((v) => v.id) ?? []));
+      const next = await list(`category=${category.slug}&limit=2&cursor=${page.nextCursor ?? ''}`);
+      expect(next.items.map((item) => item.id)).toEqual([a, b]);
     });
 
     it('sorts by lowest price, both ways, without gaps or repeats', async () => {
@@ -667,16 +690,18 @@ describe('storefront catalog (real Postgres)', () => {
           Math.min(...product.variants.map((v) => v.price.amount)),
         ]),
       );
-      expect(ascending.map((id) => prices.get(id))).toEqual([100, 300, 300, 500, 700]);
+      expect(ascending.map((id) => prices.get(id))).toEqual([300, 500, 700, 100, 300]);
       expect(new Set(ascending).size).toBe(5);
       const descending = await allPages(`category=${shop.slug}&sort=price_desc`);
       expect(descending.map((id) => prices.get(id))).toEqual([700, 500, 300, 300, 100]);
-      expect(descending).toEqual(ascending.toReversed());
+      // Each part is turned around, and what is sold out stays last.
+      const [inStock, soldOut] = [ascending.slice(0, 3), ascending.slice(3)];
+      expect(descending).toEqual([...inStock.toReversed(), ...soldOut.toReversed()]);
     });
 
     it('filters by price range and by stock', async () => {
       const ranged = await list(`category=${shop.slug}&minPrice=300&maxPrice=500&sort=price_asc`);
-      expect(ranged.items.map((item) => item.priceFrom.amount)).toEqual([300, 300, 500]);
+      expect(ranged.items.map((item) => item.priceFrom.amount)).toEqual([300, 500, 300]);
       const inStock = await list(`category=${shop.slug}&inStock=true`);
       expect(inStock.items.every((item) => item.inStock)).toBe(true);
       expect(inStock.items).toHaveLength(3);
@@ -696,7 +721,14 @@ describe('storefront catalog (real Postgres)', () => {
 
     it('refuses a tampered cursor with numbers its query cannot hold (#102)', async () => {
       const tampered = [
-        { sort: 'price_asc', id: '0196a3b0-0000-7000-8000-000000000001', price: 3_000_000_000 },
+        {
+          sort: 'price_asc',
+          id: '0196a3b0-0000-7000-8000-000000000001',
+          inStock: true,
+          price: 3_000_000_000,
+        },
+        // From before #779: it does not say in which part of the list the page ended.
+        { sort: 'newest', id: '0196a3b0-0000-7000-8000-000000000001' },
         { sort: 'relevance', id: '0196a3b0-0000-7000-8000-000000000001', rank: '1'.repeat(40) },
       ];
       for (const keys of tampered) {

@@ -130,6 +130,8 @@ const cursorSchema = z.strictObject({
   // The contract's list: a sort added there must page too (#128).
   sort: z.enum(STORE_PRODUCT_SORTS),
   id: z.uuid(),
+  /** Whether the page ended among what is in stock (#779); not for `relevance`. */
+  inStock: z.boolean().optional(),
   // Bounded like the price filters: a larger number would reach Postgres and fail (#102).
   price: z.int().min(0).max(MAX_KOPIYKAS).optional(),
   /** The search score as an exact decimal string, so paging never drifts on floats. */
@@ -254,6 +256,7 @@ function cursorFits(cursor: Cursor, sort: StoreProductSort): boolean {
   return (
     cursor.sort === sort &&
     pricedSort === (cursor.price !== undefined) &&
+    (sort !== 'relevance') === (cursor.inStock !== undefined) &&
     (sort === 'relevance') === (cursor.rank !== undefined)
   );
 }
@@ -288,6 +291,24 @@ function ordering(sort: StoreProductSort, after: Cursor | undefined): { order: S
         }),
       };
   }
+}
+
+/**
+ * A list is what is in stock and then what is sold out (#779), each a query of its own: sorted by
+ * both, Postgres would work out the stock of every product before it showed the newest 24. A
+ * search by relevance is one part: the best match comes first, sold out or not.
+ */
+function listParts(
+  sort: StoreProductSort,
+  after: Cursor | undefined,
+): { only?: SQL; after: Cursor | undefined }[] {
+  if (sort === 'relevance') return [{ after }];
+  const soldOut = sql`NOT cards.in_stock`;
+  if (after?.inStock === false) return [{ only: soldOut, after }];
+  return [
+    { only: sql`cards.in_stock`, after },
+    { only: soldOut, after: undefined },
+  ];
 }
 
 /**
@@ -510,23 +531,30 @@ export class StoreCatalogService {
     const search = query.q === undefined ? undefined : searchTerms(query.q);
 
     const cards = await this.cards(query, search);
-    const { order, after: afterCursor } = ordering(sort, after);
     const filters = cardFilters(query);
-
-    const result = await this.db.execute(sql`
-      ${cards}
-      SELECT * FROM cards
-      ${whereAll(afterCursor === undefined ? filters : [...filters, afterCursor])}
-      ORDER BY ${order}
-      LIMIT ${query.limit + 1}
-    `);
+    const rows: z.infer<typeof cardRowSchema>[] = [];
+    for (const part of listParts(sort, after)) {
+      const missing = query.limit + 1 - rows.length;
+      if (missing === 0) break;
+      const { order, after: afterCursor } = ordering(sort, part.after);
+      // One that sells out between the two queries would come in both.
+      const listed = rows.map(({ id }) => id);
+      const again =
+        listed.length > 0 ? sql`cards.id <> ALL(${sqlArray(listed, 'uuid')})` : undefined;
+      const conditions = [...filters, part.only, afterCursor, again].filter(
+        (condition) => condition !== undefined,
+      );
+      const result = await this.db.execute(sql`
+        ${cards} SELECT * FROM cards ${whereAll(conditions)} ORDER BY ${order} LIMIT ${missing}
+      `);
+      rows.push(...z.array(cardRowSchema).parse(result.rows));
+    }
     // Counted without the cards' other columns, or the stock of every product would be read for it.
     const counted = await this.db.execute(
       sql`${await this.cards(query, search, 'counts')} SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
     );
     const total = z.object({ total: z.coerce.number().int() }).parse(counted.rows[0]).total;
 
-    const rows = z.array(cardRowSchema).parse(result.rows);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     const nextCursor =
@@ -534,6 +562,7 @@ export class StoreCatalogService {
         ? encodeCursor({
             sort,
             id: last.id,
+            ...(sort !== 'relevance' && { inStock: last.in_stock }),
             ...((sort === 'price_asc' || sort === 'price_desc') && { price: last.price_amount }),
             ...(sort === 'relevance' && last.rank !== null && { rank: last.rank }),
           })

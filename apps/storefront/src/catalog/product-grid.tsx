@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '../i18n/navigation';
 import type { CatalogQuery } from './catalog-params';
 import { CATALOG_PAGE_SIZE } from './page-size';
+import { appendProducts } from './append-products';
 import { ProductCard } from './product-card';
 
 type Loading = 'idle' | 'loading' | 'failed';
@@ -60,11 +61,12 @@ export function ProductGrid({
       })
       // Our own route handler checked the API's answer against the contract (product-list.ts).
       .then((page: StoreProductList) => {
+        const all = appendProducts(items, page.items);
         firstNew.current = items.length;
-        setItems([...items, ...page.items]);
+        setItems(all);
         setCursor(page.nextCursor);
         setLoading('idle');
-        setAnnouncement(t('pagination.shown', { count: items.length + page.items.length }));
+        setAnnouncement(t('pagination.shown', { count: all.length }));
       })
       .catch(() => {
         setLoading('failed');
