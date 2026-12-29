@@ -14,7 +14,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
-import { answerOr } from '../staff/lost-answer';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { saveTemplate } from './template-actions';
 import { fieldsText } from './template-state';
 import type { TemplateState } from './template-state';

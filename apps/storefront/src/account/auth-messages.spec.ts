@@ -8,6 +8,7 @@ describe('formErrorKey', () => {
     ['rate_limited', 'rateLimited'],
     ['unavailable', 'unavailable'],
     ['database_busy', 'unavailable'],
+    ['connection_lost', 'connectionLost'],
     ['invalid_password_reset_token', 'resetLinkInvalid'],
     ['email_already_verified', 'alreadyVerified'],
     ['unauthenticated', 'signedOut'],

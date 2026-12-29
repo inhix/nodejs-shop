@@ -16,6 +16,10 @@
       "types": "./dist/delivery-search.d.ts",
       "default": "./dist/delivery-search.js"
     },
+    "./lost-answer": {
+      "types": "./dist/lost-answer.d.ts",
+      "default": "./dist/lost-answer.js"
+    },
     "./next-path": {
       "types": "./dist/next-path.d.ts",
       "default": "./dist/next-path.js"

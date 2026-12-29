@@ -6,6 +6,7 @@ export type FormErrorKey =
   | 'rateLimited'
   | 'rateLimitedHours'
   | 'unavailable'
+  | 'connectionLost'
   | 'resetLinkInvalid'
   | 'alreadyVerified'
   | 'signedOut'
@@ -16,6 +17,7 @@ export function formErrorKey(code: string): FormErrorKey {
   if (code === 'invalid_credentials') return 'invalidCredentials';
   if (code === 'rate_limited') return 'rateLimited';
   if (code === UNAVAILABLE_CODE || code === 'database_busy') return 'unavailable';
+  if (code === 'connection_lost') return 'connectionLost';
   if (code === 'invalid_password_reset_token') return 'resetLinkInvalid';
   if (code === 'email_already_verified') return 'alreadyVerified';
   if (code === 'unauthenticated') return 'signedOut';

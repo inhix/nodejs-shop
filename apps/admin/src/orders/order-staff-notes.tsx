@@ -4,10 +4,10 @@ import { MAX_STAFF_NOTE_LENGTH } from '@shop/contracts';
 import type { AdminOrder } from '@shop/contracts';
 import { Alert, AlertDescription, Button, buttonVariants } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 
 import { typedIn } from '../products/form-input';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { TextAreaField } from '../staff/text-area-field';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { OrderSection } from './order-section';
@@ -35,7 +35,7 @@ export function OrderStaffNotes({ orderId, notes, staffId }: OrderStaffNotesProp
   const [state, run, pending] = useActionState(send, {});
   const area = useAnswerFocus<HTMLDivElement>(state, pending);
   const { action: last, result } = state;
-  const failed = last === 'add' && result !== 'done';
+  const { refused, added } = useNewNote(state);
   return (
     <OrderSection id="order-staff-notes" title={t('title')}>
       <div ref={area} className="flex flex-col gap-3">
@@ -48,8 +48,8 @@ export function OrderStaffNotes({ orderId, notes, staffId }: OrderStaffNotesProp
             </Alert>
           )}
         </div>
-        {/* A new note folds the form up again. */}
-        <details key={notes[0]?.id} open={failed}>
+        {/* A note added here folds the form up again; a colleague's leaves it as it is. */}
+        <details key={added} open={refused !== undefined}>
           <summary className={SUMMARY}>{t('add')}</summary>
           <form action={run} className="mt-3 flex flex-col gap-3 border-l-2 border-foreground pl-4">
             <input type="hidden" name="orderId" value={orderId} />
@@ -59,8 +59,8 @@ export function OrderStaffNotes({ orderId, notes, staffId }: OrderStaffNotesProp
               hint={t('hint')}
               maxLength={MAX_STAFF_NOTE_LENGTH}
               required
-              defaultValue={failed ? state.typed : undefined}
-              error={failed && state.invalid ? t('invalid') : undefined}
+              defaultValue={refused?.typed}
+              error={refused?.invalid === true ? t('invalid') : undefined}
             />
             <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
               {pending ? t('working') : t('save')}
@@ -109,6 +109,24 @@ export function OrderStaffNotes({ orderId, notes, staffId }: OrderStaffNotesProp
       </div>
     </OrderSection>
   );
+}
+
+/** The new note's own last refusal, which deleting another note does not end, and how many it added. */
+function useNewNote(state: StaffNoteState) {
+  const [note, setNote] = useState<{
+    state: StaffNoteState;
+    refused?: StaffNoteState;
+    added: number;
+  }>({ state, added: 0 });
+  if (note.state === state) return note;
+  const next =
+    state.action !== 'add'
+      ? { ...note, state }
+      : state.result === 'done'
+        ? { state, added: note.added + 1 }
+        : { state, refused: state, added: note.added };
+  setNote(next);
+  return next;
 }
 
 const SUMMARY = buttonVariants({

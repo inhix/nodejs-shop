@@ -7,11 +7,13 @@ import { useActionState, useEffect, useState } from 'react';
 import { AuthField } from '../account/auth-field';
 import { fieldErrorKey, formErrorMessage } from '../account/auth-messages';
 import type { AuthFormState } from '../account/form-actions';
+import { keepingTyped } from '../account/keeping-typed';
 import { Link } from '../i18n/navigation';
 import { readSignedIn } from '../site/cookie-hints';
 import { askForBackInStock, myEmail } from './back-in-stock-actions';
 
 const INITIAL: AuthFormState = { at: 0 };
+const send = keepingTyped(askForBackInStock, ['email']);
 
 /**
  * "Повідомити, коли з'явиться" for a sold-out variant (#751), in place of the add-to-cart button.
@@ -21,7 +23,7 @@ export function BackInStockForm({ variantId }: { variantId: string }) {
   const t = useTranslations('Product.backInStock');
   const tAuth = useTranslations('Auth');
   const locale = useLocale();
-  const [state, action, pending] = useActionState(askForBackInStock, INITIAL);
+  const [state, action, pending] = useActionState(send, INITIAL);
   // `null` until somebody types: then a customer's own address may still arrive.
   const [typed, setTyped] = useState<string | null>(state.values?.email ?? null);
   const [own, setOwn] = useState('');

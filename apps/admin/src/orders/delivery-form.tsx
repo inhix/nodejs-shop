@@ -12,7 +12,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeDelivery } from './delivery-actions';
 import { changedRecipient, RECIPIENT_FIELDS } from './delivery-state';

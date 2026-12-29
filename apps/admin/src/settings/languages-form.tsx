@@ -1,17 +1,28 @@
 'use client';
 
 import { OPTIONAL_LOCALES } from '@shop/contracts';
-import type { AdminLanguages, OptionalLocale } from '@shop/contracts';
+import type { AdminLanguages, OptionalLocale, SaveLanguagesRequest } from '@shop/contracts';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { startTransition, useActionState, useState } from 'react';
 
 import { saveLanguages } from './languages-actions';
+import type { LanguagesState } from './languages-actions';
+import { useLastSaved } from './use-last-saved';
+
+const send = (previous: LanguagesState, chosen: SaveLanguagesRequest) =>
+  answerOr<LanguagesState>(
+    () => saveLanguages(previous, chosen),
+    () => ({ result: 'unavailable' }),
+  );
 
 /** Which languages customers can choose (#729). Ukrainian is the main one and always on. */
-export function LanguagesForm({ languages }: { languages: AdminLanguages }) {
+export function LanguagesForm({ languages: loaded }: { languages: AdminLanguages }) {
   const t = useTranslations('LanguageSettings');
-  const [{ result }, run, pending] = useActionState(saveLanguages, {});
+  const [state, run, pending] = useActionState(send, {});
+  const { result } = state;
+  const languages = useLastSaved(loaded, state, pending);
   return (
     <section aria-labelledby="languages" className="flex max-w-3xl flex-col gap-3">
       <h2 id="languages" className="text-lg font-semibold">

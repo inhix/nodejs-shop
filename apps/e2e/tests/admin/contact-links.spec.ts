@@ -64,6 +64,29 @@ test('an administrator sets the shop’s links, and customers see them at once (
   await shop.goto(`${STOREFRONT}/contacts`);
   await expect(shop.getByRole('link', { name: 'Написати у Telegram' })).toBeVisible();
   await checkAccessibility(shop, testInfo, 'the contacts page with the links');
+
+  // A colleague saves first. Saving another form here, or a lost connection, leaves what is typed.
+  const other = await context.newPage();
+  await other.goto('/settings');
+  const otherSave = other.getByRole('button', { name: 'Зберегти', exact: true });
+  await hydrated(otherSave);
+  await telegram.fill('@half_typed');
+  await other.getByLabel('YouTube', { exact: true }).fill('https://www.youtube.com/@fabric');
+  await otherSave.click();
+  await expect(other.getByText('Збережено.', { exact: true })).toBeVisible();
+  await other.close();
+  await page.getByRole('button', { name: 'Зберегти мови' }).click();
+  await expect(page.getByText('Мови збережено.')).toBeVisible();
+  await expect(telegram).toHaveValue('@half_typed');
+  await page.route('**/settings', (route) => route.abort());
+  await save.click();
+  await expect(page.getByText('Магазин не відповів.')).toBeVisible();
+  await expect(telegram).toHaveValue('@half_typed');
+  await page.unroute('**/settings');
+  await save.click();
+  await expect(page.getByText('Ці посилання щойно змінив хтось інший.')).toBeVisible();
+  await page.reload();
+  await expect(telegram).toHaveValue('shop_name');
   await visitor.close();
   await context.close();
 });

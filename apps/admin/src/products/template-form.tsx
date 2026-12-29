@@ -8,7 +8,7 @@ import { useActionState, useMemo, useState } from 'react';
 
 import { InLanguage, LanguageTabs, OriginalText } from '../staff/language-tabs';
 import type { ListField } from '../staff/languages';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { useSeen } from '../staff/use-seen';
 import { FormResult } from './form-result';
 import { saveTemplate } from './template-actions';
@@ -38,6 +38,13 @@ export function TemplateForm({ template }: { template?: DetailsTemplate }) {
   const [rows, setRows] = useState(() =>
     (template?.fields ?? [EMPTY]).map((field, key) => ({ key, ...typedField(field) })),
   );
+  // After a new template is added, the form is empty for the next one.
+  const [added, setAdded] = useState({ state, count: 0 });
+  if (!pending && added.state !== state) {
+    const done = state.saved === true && template === undefined;
+    setAdded({ state, count: added.count + (done ? 1 : 0) });
+    if (done) setRows([{ key: 0, ...EMPTY }]);
+  }
   // What is refused about the fields is about their Ukrainian names: only those are required.
   const answer = useMemo(
     () => (state.problem?.startsWith('fields_') === true ? { errors: { fields: true } } : {}),
@@ -63,7 +70,7 @@ export function TemplateForm({ template }: { template?: DetailsTemplate }) {
           autoComplete="off"
           required
         />
-        <LanguageTabs values={{ fields }} answer={answer} list={FIELDS_LIST}>
+        <LanguageTabs key={added.count} values={{ fields }} answer={answer} list={FIELDS_LIST}>
           {rows.map((row, index) => (
             <div
               key={row.key}

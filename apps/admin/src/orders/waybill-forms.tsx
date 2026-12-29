@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeWaybill } from './waybill-actions';
 import { PARCEL_FIELDS } from './waybill-state';
