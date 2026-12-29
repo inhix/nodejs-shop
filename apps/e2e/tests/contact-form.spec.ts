@@ -26,6 +26,15 @@ test('a visitor writes to the shop from the contacts page, and staff get the ema
   );
 
   await page.getByLabel('Електронна пошта').fill(email);
+  // The connection drops: everything stays for another try.
+  await page.route('**/contacts', (route) => route.abort());
+  await send.click();
+  await expect(page.getByText('Відповідь не надійшла.')).toBeVisible();
+  await expect(page.getByLabel('Електронна пошта')).toHaveValue(email);
+  await expect(page.getByLabel('Повідомлення', { exact: true })).toHaveValue(
+    'Добрий день!\nЧи є синій льон?',
+  );
+  await page.unroute('**/contacts');
   await send.click();
   const thanks = page.getByText('Дякуємо! Ми відповімо на вашу пошту.');
   await expect(thanks).toBeVisible();
@@ -36,4 +45,16 @@ test('a visitor writes to the shop from the contacts page, and staff get the ema
   expect(text).toContain(`Пошта: ${email}`);
   expect(text).toContain('№100123');
   expect(text).toContain('Чи є синій льон?');
+});
+
+test('the contact form works without scripts', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/contacts');
+  await page.getByLabel('Електронна пошта').fill('olena');
+  await page.getByLabel('Повідомлення', { exact: true }).fill('Чи є синій льон?');
+  await page.getByRole('button', { name: 'Надіслати' }).click();
+  await expect(page.getByText('Перевірте адресу пошти.')).toBeVisible();
+  await expect(page.getByLabel('Повідомлення', { exact: true })).toHaveValue('Чи є синій льон?');
+  await context.close();
 });

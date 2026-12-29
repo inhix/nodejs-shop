@@ -10,7 +10,7 @@ import { typedIn } from '../products/form-input';
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { fieldIn } from '../staff/languages';
 import type { FormTexts } from '../staff/languages';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';

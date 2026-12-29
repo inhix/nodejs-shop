@@ -5,7 +5,7 @@ import { Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState, useState } from 'react';
 
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { FormResult } from './form-result';
 import { PanelBox } from './panel-box';
 import { deleteTemplate } from './template-actions';
@@ -80,8 +80,7 @@ export function TemplateList({ templates }: { templates: readonly DetailsTemplat
       </Button>
       {open === 'add' && (
         <PanelBox>
-          {/* A new form for the next one after each that is added. */}
-          <TemplateForm key={templates.length} />
+          <TemplateForm />
         </PanelBox>
       )}
     </div>

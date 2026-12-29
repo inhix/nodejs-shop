@@ -9,7 +9,7 @@ import type { ReactNode, SubmitEvent } from 'react';
 
 import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
-import { answerOr } from '../staff/lost-answer';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { previewBulk, saveBulk } from './bulk-actions';

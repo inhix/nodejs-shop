@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
-import { answerOr } from '../staff/lost-answer';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { ProblemAlert } from './problem-alert';
 import type { Refused, SecondFactorProblem } from './problem';
 

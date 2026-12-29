@@ -45,6 +45,29 @@ test('details start from a template or another product, and only filled fields a
   await checkAccessibility(page, testInfo, 'the templates');
   await page.getByRole('button', { name: 'Зберегти шаблон' }).click();
   await expect(page.getByText('Плетіння, Країна').first()).toBeVisible();
+  const templateName = page.getByLabel('Назва шаблону');
+  await expect(templateName).toHaveValue('');
+  await expect(page.getByLabel('Назва поля')).toHaveCount(1);
+  await expect(page.getByLabel('Назва поля')).toHaveValue('');
+
+  // A colleague adds one meanwhile: a refused form still says why, with everything typed.
+  const other = await context.newPage();
+  await other.goto('/products/templates');
+  const otherAdd = other.getByRole('button', { name: 'Додати шаблон' });
+  await hydrated(otherAdd);
+  await otherAdd.click();
+  await other.getByLabel('Назва шаблону').fill(`${template} 3`);
+  await other.getByLabel('Назва поля').fill('Догляд');
+  await other.getByRole('button', { name: 'Зберегти шаблон' }).click();
+  await expect(other.getByText(`${template} 3`)).toBeVisible();
+  await other.close();
+  await templateName.fill(template);
+  await page.getByLabel('Назва поля').fill('Відтінок');
+  await page.getByRole('button', { name: 'Зберегти шаблон' }).click();
+  await expect(page.getByText(`${template} 3`)).toBeVisible();
+  await expect(page.getByText('Шаблон із такою назвою вже є.')).toBeVisible();
+  await expect(templateName).toHaveValue(template);
+  await expect(page.getByLabel('Назва поля')).toHaveValue('Відтінок');
 
   // A new product has its fields at once; the one left empty is not saved.
   const first = `Саржа ${code}`;
@@ -99,7 +122,7 @@ test('details start from a template or another product, and only filled fields a
 
   // Deleting both leaves the products as they are.
   await page.goto('/products/templates');
-  for (const name of [`${template} 2`, template]) {
+  for (const name of [`${template} 3`, `${template} 2`, template]) {
     const remove = page.getByRole('button', { name: `Видалити шаблон «${name}»` });
     await hydrated(remove);
     await remove.click();

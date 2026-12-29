@@ -5,7 +5,7 @@ import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { restorePage } from './page-actions';
 import type { RestoreState } from './page-form-state';
 
