@@ -6,13 +6,16 @@ import { runSql } from '../stack/containers.js';
 import { CONTAINERS } from '../stack/stack-config.js';
 import {
   addToCart,
+  checkAccessibility,
   create,
   emailText,
   expect,
   fillCheckout,
   hydrated,
   linkIn,
+  newCustomer,
   placeOrder,
+  signIn,
   stack,
   test,
   uniqueEmail,
@@ -147,6 +150,116 @@ async function declinedOrder(page: Page): Promise<void> {
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Очікує оплати').first()).toBeVisible();
 }
+
+const NO_ANSWER = /^Відповідь не надійшла/;
+const confirmOrder = (page: Page) => page.getByRole('button', { name: 'Підтвердити замовлення' });
+
+/** The shop does what it was asked, and the browser never hears of it, nor gets a cookie. */
+async function loseAnswers(page: Page, path: string): Promise<void> {
+  await page.route(path, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const context = page.context();
+    const before = await context.cookies();
+    await route.fetch({ maxRedirects: 0 });
+    await context.clearCookies();
+    await context.addCookies(before);
+    return route.abort('connectionreset');
+  });
+}
+
+const ordersOf = (email: string) =>
+  runSql(
+    CONTAINERS.postgres,
+    `SELECT count(*) FROM orders WHERE customer_email = '${email}';`,
+  ).trim();
+
+test('the connection drops while a guest orders: the form stays, and there is one order (#771)', async ({
+  page,
+}, testInfo) => {
+  const email = uniqueEmail();
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, email, phone: uniquePhone() });
+  await page.getByText('Додати коментар до замовлення').click();
+  const note = page.getByLabel('Коментар до замовлення');
+  await note.fill('Подзвоніть увечері.');
+
+  // Before the request reaches the shop: nothing is ordered.
+  await page.route('**/checkout', (route) => route.abort('internetdisconnected'));
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page.getByText(NO_ANSWER)).toBeVisible();
+  await checkAccessibility(page, testInfo, '/checkout without a connection');
+  await expect(page.getByLabel('Прізвище')).toHaveValue('Коваль');
+  await expect(page.getByLabel('Електронна пошта')).toHaveValue(email);
+  await expect(note).toHaveValue('Подзвоніть увечері.');
+  await expect(page.getByRole('radio', { name: /Відділення №1/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /Оплата при отриманні/ })).toBeChecked();
+  expect(ordersOf(email)).toBe('0');
+  await page.unroute('**/checkout');
+
+  // After the order is placed.
+  await loseAnswers(page, '**/checkout');
+  await confirmOrder(page).click();
+  await expect.poll(() => ordersOf(email)).toBe('1');
+  await expect(confirmOrder(page)).toBeEnabled();
+  await expect(page.getByText(NO_ANSWER)).toBeVisible();
+  await page.unroute('**/checkout');
+
+  await confirmOrder(page).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Замовлення №\d+/);
+  expect(ordersOf(email)).toBe('1');
+});
+
+test('a customer changes the form after a lost answer, and gets the order placed first (#771)', async ({
+  page,
+}) => {
+  const customer = await newCustomer();
+  await page.goto('/login');
+  await signIn(page, customer);
+  await expect(page).toHaveURL(/\/account$/);
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { phone: uniquePhone() });
+  await loseAnswers(page, '**/checkout');
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page.getByText(NO_ANSWER)).toBeVisible();
+  await page.unroute('**/checkout');
+
+  await page.getByLabel("Ім'я", { exact: true }).fill('Софія');
+  await confirmOrder(page).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}\?placed=earlier$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Замовлення №\d+/);
+  expect(ordersOf(customer.email)).toBe('1');
+});
+
+test('a card payment survives a lost answer, at checkout and on the order page (#771)', async ({
+  page,
+}) => {
+  const email = uniqueEmail();
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, email, phone: uniquePhone() });
+  await loseAnswers(page, '**/checkout');
+  await placeOrder(page, /Карткою онлайн — monobank/);
+  await expect(page.getByText(NO_ANSWER)).toBeVisible();
+  await page.unroute('**/checkout');
+  await confirmOrder(page).click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:4119\/monobank\/pay\//);
+  expect(ordersOf(email)).toBe('1');
+
+  await page.getByRole('button', { name: 'failure' }).click();
+  const pay = page.getByRole('button', { name: 'Оплатити', exact: true });
+  await expect(pay).toBeVisible({ timeout: 30_000 });
+  await hydrated(pay);
+  await page.getByRole('radio', { name: /Карткою онлайн — monobank/ }).check();
+  await loseAnswers(page, '**/orders/**');
+  await pay.click();
+  await expect(page.getByText(NO_ANSWER)).toBeVisible();
+  await page.unroute('**/orders/**');
+  await pay.click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:4119\/monobank\/pay\//);
+  await page.getByRole('button', { name: 'success' }).click();
+  await expect(page.getByText('Оплату отримано.')).toBeVisible({ timeout: 30_000 });
+  expect(ordersOf(email)).toBe('1');
+});
 
 test('the bank declines the card, and the customer pays again (#582)', async ({ page }) => {
   await declinedOrder(page);

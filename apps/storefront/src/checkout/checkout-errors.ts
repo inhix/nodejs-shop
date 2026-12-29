@@ -22,6 +22,7 @@ export type CheckoutErrorKey =
   | 'rateLimited'
   | 'orderLimit'
   | 'unavailable'
+  | 'connectionLost'
   | 'discountInvalid'
   | 'discountExpired'
   | 'discountMinimum'
@@ -66,6 +67,7 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   discount_code_not_applicable: ['discountNotApplicable', 'discount'],
   database_busy: ['unavailable', 'form'],
   [UNAVAILABLE_CODE]: ['unavailable', 'form'],
+  connection_lost: ['connectionLost', 'form'],
 };
 
 /**

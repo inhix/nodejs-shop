@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { keepingCheckout } from './lost-order-answer';
 import { payOrder, placeOrder } from './order-actions';
 
 type Answer = { status: number; body?: unknown } | 'throw';
@@ -67,6 +68,8 @@ vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Redirected({ external: url });
   },
+  // Of `answerOr`: nothing here is a redirect of Next.js itself.
+  unstable_rethrow: () => undefined,
 }));
 
 vi.mock('@shop/next-session/session', () => ({
@@ -526,6 +529,27 @@ describe('placeOrder', () => {
           href: { query: { placed: 'earlier' } },
         },
       );
+    });
+
+    it('opens it when the answer was lost on the way to the browser (#771)', async () => {
+      vi.stubGlobal('window', {});
+      const lost = keepingCheckout(() => Promise.reject(new TypeError('Failed to fetch')));
+      const first = await lost(IDLE, form({ customerNote: 'Подзвоніть\r\nввечері ' }));
+      // Pressed again without a connection: remembered once.
+      const second = await lost(first, form({ customerNote: 'Подзвоніть\nввечері' }));
+      vi.unstubAllGlobals();
+      expect(second).toMatchObject({
+        key: KEY,
+        formError: 'connection_lost',
+        values: { firstName: 'Олена', phone: '067 123 45 67', customerNote: 'Подзвоніть\nввечері' },
+      });
+      expect(second.unanswered).toHaveLength(1);
+
+      state.next = [REUSED, { status: 200, body: placed('cod') }];
+      expect(
+        await redirectOf(() => placeOrder(second, form({ firstName: 'Ольга' }))),
+      ).toMatchObject({ href: { query: { placed: 'earlier' } } });
+      expect(names()).toEqual(['Ольга', 'Олена']);
     });
 
     it('starts a new attempt when none of them placed it, or the browser sent nonsense', async () => {

@@ -23,6 +23,7 @@ describe('checkoutError', () => {
     ['provider_unavailable', 'providerUnavailable', 'form'],
     ['payment_window_closing', 'windowClosing', 'form'],
     ['unavailable', 'unavailable', 'form'],
+    ['connection_lost', 'connectionLost', 'form'],
     ['discount_code_invalid', 'discountInvalid', 'discount'],
     ['discount_code_minimum', 'discountMinimum', 'discount'],
     ['discount_code_already_used', 'discountAlreadyUsed', 'discount'],

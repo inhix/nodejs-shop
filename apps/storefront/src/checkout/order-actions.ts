@@ -5,18 +5,15 @@ import { randomUUID } from 'node:crypto';
 import {
   CART_TOKEN_HEADER,
   cardPaymentProviderSchema,
-  checkoutRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
-  localeSchema,
-  MAX_CUSTOMER_NOTE_LENGTH,
   moneySchema,
   placedOrderSchema,
-  withoutInvisible,
 } from '@shop/contracts';
 import type {
   CardPaymentProvider,
   CheckoutRequest,
+  Locale,
   Money,
   PlacedOrderResponse,
 } from '@shop/contracts';
@@ -33,7 +30,8 @@ import { cartCookies } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
 import { redirect } from '../i18n/navigation';
 import { discountAfterRefusal } from './applied-discount';
-import type { AppliedDiscount, OrderDiscount } from './applied-discount';
+import type { OrderDiscount } from './applied-discount';
+import { readCheckout, unansweredSchema, withUnanswered } from './checkout-request';
 import { ORDERS_COOKIE, rememberOrder } from './order-cookie';
 import { orderTokenFromCookie } from './order-access';
 import { startPayment } from './start-payment';
@@ -69,26 +67,6 @@ export interface OrderFormState {
   };
 }
 
-/** The latest are enough: a form that got no answer so often is not sent much more. */
-const MAX_UNANSWERED = 5;
-const unansweredSchema = z.array(checkoutRequestSchema).max(MAX_UNANSWERED).catch([]);
-
-const formLocaleSchema = localeSchema.catch('uk');
-
-/** The contacts sent back to refill the form (React resets a form after its action). */
-const CONTACT_FIELDS = ['lastName', 'firstName', 'paternalName', 'email', 'phone'] as const;
-
-/** `cod`, or `card:` and a provider. */
-const paymentChoiceSchema = z.union([
-  z.literal('cod').transform(() => ({ method: 'cod' as const })),
-  z
-    .string()
-    .regex(/^card:/)
-    .transform((value) => value.slice('card:'.length))
-    .pipe(cardPaymentProviderSchema)
-    .transform((provider) => ({ method: 'card' as const, provider })),
-]);
-
 /** `price_changed` carries the total the customer must now confirm (#245). */
 const priceChangedSchema = z.object({ code: z.literal('price_changed'), total: moneySchema });
 
@@ -101,35 +79,11 @@ export async function placeOrder(
   previous: OrderFormState,
   form: FormData,
 ): Promise<OrderFormState> {
-  const locale = formLocaleSchema.parse(form.get('locale'));
+  const { locale, choice, request, values, discount: sent } = readCheckout(form);
   const key = idempotencyKeySchema.safeParse(form.get('idempotencyKey'));
-  const choice = paymentChoiceSchema.safeParse(form.get('payment'));
-  const paternalName = text(form, 'paternalName');
-  // Forms send line breaks as two characters, and the field counts them as one.
-  const note = withoutInvisible(text(form, 'customerNote')).replaceAll('\r\n', '\n').trim();
-  const request = checkoutRequestSchema.safeParse({
-    paymentMethod: choice.success ? choice.data.method : undefined,
-    customer: {
-      lastName: text(form, 'lastName'),
-      firstName: text(form, 'firstName'),
-      ...(paternalName === '' ? {} : { paternalName }),
-      email: text(form, 'email'),
-      phone: text(form, 'phone'),
-    },
-    ...(note === '' ? {} : { customerNote: note }),
-    locale,
-    delivery: { pickupPointId: text(form, 'pickupPointId') },
-    // The code applied on the page (#330); the API checks every rule again.
-    ...(text(form, 'discountCode') === '' ? {} : { discountCode: text(form, 'discountCode') }),
-    expectedTotal: { amount: Number(form.get('expectedAmount')), currency: text(form, 'currency') },
-  });
   const unanswered = unansweredSchema.parse(previous.unanswered ?? []);
-  const values = {
-    ...Object.fromEntries(CONTACT_FIELDS.map((name) => [name, text(form, name).slice(0, 254)])),
-    customerNote: note.slice(0, 2 * MAX_CUSTOMER_NOTE_LENGTH),
-  };
   const discount = (error?: string, newTotal?: Money) =>
-    discountAfterRefusal(sentDiscount(form), previous.discount, error, newTotal);
+    discountAfterRefusal(sent, previous.discount, error, newTotal);
   if (!key.success || !choice.success || !request.success) {
     const fields = request.success ? {} : fieldErrorsOf(request.error.issues);
     if (!choice.success) fields.payment = 'required';
@@ -164,7 +118,7 @@ export async function placeOrder(
     unanswered: tries,
   });
   const noAnswer = (formError: string) =>
-    sameKey(formError, [...unanswered, request.data].slice(-MAX_UNANSWERED));
+    sameKey(formError, withUnanswered(unanswered, request.data));
   // No answer, or a server error: the order may be placed all the same, so the next try keeps the
   // key and gets that order, with a guest's token (#430 P2).
   if (!('response' in answer)) {
@@ -287,7 +241,7 @@ async function goToProvider(
   orderId: string,
   provider: CardPaymentProvider,
   orderToken: string | undefined,
-  locale: z.infer<typeof formLocaleSchema>,
+  locale: Locale,
   key: string,
 ): Promise<OrderFormState> {
   const started = await startPayment(orderId, provider, orderToken);
@@ -332,21 +286,6 @@ function fieldErrorsOf(
     fields[field] ??= code;
   }
   return fields;
-}
-
-/** The discount code the order was sent with, and the total the customer confirmed for it. */
-function sentDiscount(form: FormData): AppliedDiscount | undefined {
-  const code = text(form, 'discountCode');
-  const total = moneySchema.safeParse({
-    amount: Number(form.get('expectedAmount')),
-    currency: text(form, 'currency'),
-  });
-  return code !== '' && total.success ? { code, total: total.data } : undefined;
-}
-
-function text(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === 'string' ? value.trim() : '';
 }
 
 interface Answer {

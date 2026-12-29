@@ -703,7 +703,8 @@ one the guest holds keeps working (#198 L3, L12). To rotate the key, move the ol
 `ORDER_TOKEN_KEY_PREVIOUS` and remove it a day later. The same key with a different request (payment method, customer, locale)
 answers 422 `idempotency_key_reused`, as Stripe does (#182 H3, H8). When the storefront gets that after
 lost answers, it repeats the earlier requests as they were and opens the order one of them placed, saying
-that later changes were not saved (#477 V9).
+that later changes were not saved (#477 V9). An answer lost between the browser
+and the storefront counts the same (#771): the browser keeps the form, the key and the request it sent.
 
 Everything after the first key lookup runs in one transaction that locks the checkout key (an
 advisory lock), looks the key up again, then locks the cart row and reads its lines, prices,
