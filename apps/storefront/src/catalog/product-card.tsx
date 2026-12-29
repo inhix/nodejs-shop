@@ -1,10 +1,11 @@
 import type { ProductSummary } from '@shop/contracts';
-import { formatMoney, perMetre, Photo } from '@shop/ui';
+import { cn, formatMoney, perMetre, Photo } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
 import { OldPrice, SaleBadge } from '../product/sale-price';
+import { SOLD_OUT_PHOTO, SoldOutBand } from '../product/sold-out';
 import { cardDetails, MAX_CARD_SWATCHES } from '../fabric/fabric-text';
 import { nameLanguage } from './name-language';
 
@@ -16,9 +17,9 @@ const DRAWN_WIDTH = '(min-width: 1280px) 290px, (min-width: 768px) 33vw, 50vw';
 
 /**
  * A product in a grid (catalog, home), from the list's summary only, in E1 (#353): a square
- * image (fabric is shown as a swatch), the name and the price; "Немає в наявності" as a note
- * when it is sold out. Without an image, a placeholder. The image's alt text is empty: the
- * card's link already reads the product's name.
+ * image (fabric is shown as a swatch), the name and the price; a sold-out one is faded, with a band
+ * that says so (#777). Without an image, a placeholder. The image's alt text is empty: the card's
+ * link already reads the product's name.
  */
 export function ProductCard({
   product,
@@ -49,9 +50,11 @@ export function ProductCard({
             copies={product.image.copies}
             alt=""
             drawnWidth={DRAWN_WIDTH}
+            {...(!product.inStock && { className: SOLD_OUT_PHOTO })}
           />
         )}
         {product.sale !== null && <SaleBadge sale={product.sale} shape="hanging" />}
+        {!product.inStock && <SoldOutBand />}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">
         <Heading
@@ -83,7 +86,12 @@ export function ProductCard({
             <span className="sr-only">{tFabric('colors', { count: product.swatches.length })}</span>
           </span>
         )}
-        <span className="mt-auto flex flex-wrap items-baseline gap-x-2 text-lg font-bold max-md:text-base">
+        <span
+          className={cn(
+            'mt-auto flex flex-wrap items-baseline gap-x-2 text-lg font-bold max-md:text-base',
+            !product.inStock && 'text-muted-foreground',
+          )}
+        >
           {t('priceFrom', {
             price: `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`,
           })}
@@ -96,9 +104,7 @@ export function ProductCard({
             />
           )}
         </span>
-        {!product.inStock && (
-          <span className="text-sm text-muted-foreground">{t('outOfStock')}</span>
-        )}
+        {!product.inStock && <span className="sr-only">{t('outOfStock')}</span>}
       </span>
     </Link>
   );

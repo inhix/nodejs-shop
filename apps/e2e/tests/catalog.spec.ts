@@ -83,6 +83,29 @@ test('on the phone the filters open as a sheet and apply together @phone', async
   );
 });
 
+test('a sold-out product is easy to see in lists, and read out after its name (#777) @phone', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/catalog/tkanyny?color=blue');
+  const main = page.getByRole('main');
+  // The words on the photo are for the eyes only: a link's name must have them once, at the end.
+  const soldOut = main.getByRole('link', { name: /^Тканина \d+.*₴\/м\s*Немає в наявності$/ });
+  await expect(soldOut.first()).toBeVisible();
+  const band = main.locator('[aria-hidden="true"]', { hasText: 'Немає в наявності' });
+  await expect(band).toHaveCount(await soldOut.count());
+  await expect(band.first()).toBeVisible();
+  await checkAccessibility(page, testInfo, 'the catalog with sold-out products');
+
+  // Only what can be bought: no band anywhere.
+  await page.goto('/catalog/tkanyny?inStock=true');
+  await expect(main.getByRole('link', { name: /^Тканина 01/ })).toBeVisible();
+  await expect(band).toHaveCount(0);
+
+  await page.goto('/');
+  const newest = page.getByRole('region', { name: 'Новинки' });
+  await expect(newest.getByRole('link', { name: /^Тканина 24.*Немає в наявності$/ })).toBeVisible();
+});
+
 test('"Показати ще" adds the next page and moves the focus to it', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'one width is enough for the list');
   await page.goto('/catalog');
