@@ -103,9 +103,10 @@ describe('makeShop (#781)', () => {
 
 describe('seedOptions', () => {
   it.each([
-    [[], { products: 300, photos: true }],
-    [['--products', '500'], { products: 500, photos: true }],
-    [['--', '--products=1', '--no-photos'], { products: 1, photos: false }],
+    [[], { products: 300, photos: true, orders: true }],
+    [['--products', '500'], { products: 500, photos: true, orders: true }],
+    [['--', '--products=1', '--no-photos'], { products: 1, photos: false, orders: true }],
+    [['--no-orders'], { products: 300, photos: true, orders: false }],
     [['--products', '0'], null],
     [['--products', '5001'], null],
     [['--products', 'many'], null],

@@ -76,16 +76,17 @@ const CONTEXT = { actorId: null, requestId: 'command:seed-shop' };
 
 /**
  * Enters the shop as staff would, one after the other: through the same checks as the admin, and
- * with the last product the newest.
+ * with the last product the newest. Answers with each variant's ID by its SKU.
  */
 export async function fillShop(
   shop: TestShop,
   services: ShopServices,
   onProgress: (done: number) => void = () => undefined,
-): Promise<void> {
+): Promise<ReadonlyMap<string, string>> {
   await assertCanFill(services);
   const { categories, products, photos } = services;
 
+  const variantIds = new Map<string, string>();
   const ids = new Map<string, string>();
   const idOf = (slug: string) => {
     const id = ids.get(slug);
@@ -113,6 +114,7 @@ export async function fillShop(
     );
     const stockBySku = new Map(request.variants.map(({ sku }, at) => [sku, stock[at] ?? 0]));
     for (const variant of created.variants) {
+      variantIds.set(variant.sku, variant.id);
       const available = stockBySku.get(variant.sku) ?? 0;
       if (available === 0) continue;
       const { version } = variant.stock;
@@ -130,4 +132,5 @@ export async function fillShop(
     }
     onProgress(index + 1);
   }
+  return variantIds;
 }
