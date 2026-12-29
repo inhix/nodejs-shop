@@ -62,6 +62,7 @@ test('a cash on delivery order is packed, gets a printed waybill and is shipped'
   await expect(notes.getByText(/не відповів/)).toBeVisible();
   await expect(draft).toHaveValue('Просили подзвонити ввечері.');
   await page.unroute('**/orders/**');
+  await draft.fill('Просили подзвонити о 19:00.');
   const colleague = await office.newPage();
   await colleague.goto(page.url());
   const theirs = colleague.getByRole('region', { name: 'Нотатки працівників' });
@@ -75,7 +76,7 @@ test('a cash on delivery order is packed, gets a printed waybill and is shipped'
   await notes.getByRole('button', { name: 'Так, видалити' }).click();
   await expect(notes.getByText('Зайва нотатка.')).toBeVisible();
   await expect(draft).toBeVisible();
-  await expect(draft).toHaveValue('Просили подзвонити ввечері.');
+  await expect(draft).toHaveValue('Просили подзвонити о 19:00.');
   await page.goto('/orders');
   await expect(row.getByText('Є нотатка працівника')).toBeVisible();
   await page.getByRole('link', { name: `№${number}` }).click();
