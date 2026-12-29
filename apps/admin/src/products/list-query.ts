@@ -1,15 +1,19 @@
-import { PRODUCT_STATUSES, uuidInputSchema } from '@shop/contracts';
+import { PRODUCT_STATUSES, TRANSLATION_LOCALES, uuidInputSchema } from '@shop/contracts';
 import type { ProductStatus } from '@shop/contracts';
+
+import type { Translation } from '../staff/languages';
 
 export const PAGE_SIZE = 40;
 
 /** What the products page shows, as its address says. */
 export interface ProductsView {
-  /** Part of the Ukrainian name or of a SKU. */
+  /** Part of a name, in any language, or of a SKU. */
   readonly q?: string;
   /** A category's ID; its subcategories are included. */
   readonly category?: string;
   readonly status?: ProductStatus;
+  /** Only products without a name in this language (#775). */
+  readonly untranslated?: Translation;
   readonly cursor?: string;
 }
 
@@ -25,18 +29,20 @@ export function parseProductsView(params: SearchParams): ProductsView {
   const typed = text('q');
   const category = uuidInputSchema.safeParse(text('category'));
   const status = PRODUCT_STATUSES.find((option) => option === text('status'));
+  const untranslated = TRANSLATION_LOCALES.find((option) => option === text('untranslated'));
   const cursor = text('cursor');
   return {
     ...(typed !== undefined && typed.length <= 100 && { q: typed }),
     ...(category.success && { category: category.data }),
     ...(status !== undefined && { status }),
+    ...(untranslated !== undefined && { untranslated }),
     ...(cursor !== undefined && /^[A-Za-z0-9_-]{1,512}$/.test(cursor) && { cursor }),
   };
 }
 
 /** Whether staff narrowed the list, so an empty one means "nothing found". */
-export function isFiltered({ q, category, status }: ProductsView): boolean {
-  return [q, category, status].some((value) => value !== undefined);
+export function isFiltered({ q, category, status, untranslated }: ProductsView): boolean {
+  return [q, category, status, untranslated].some((value) => value !== undefined);
 }
 
 /** `GET /admin/products`' query for the view. */

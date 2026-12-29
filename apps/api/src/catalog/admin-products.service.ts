@@ -236,7 +236,8 @@ export function productFilter({
   categoryId,
   status,
   q,
-}: Pick<AdminProductListQuery, 'categoryId' | 'status' | 'q'>): SQL | undefined {
+  untranslated,
+}: Omit<AdminProductListQuery, 'cursor' | 'limit'>): SQL | undefined {
   const pattern = q === undefined ? undefined : likePattern(q);
   // The subqueries name the outer columns as "products"."id" on purpose: Drizzle renders
   // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
@@ -246,6 +247,7 @@ export function productFilter({
       ? undefined
       : sql`${products.categoryId} IN (${categoryScope(categoryId)})`,
     status === undefined ? undefined : eq(products.status, status),
+    untranslated === undefined ? undefined : sql`${products.name} ->> ${untranslated} IS NULL`,
     pattern === undefined
       ? undefined
       : or(

@@ -1,5 +1,5 @@
-import { adminProductListQuerySchema, PRODUCT_STATUSES } from '@shop/contracts';
-import type { AdminProductList, AdminProductSummary } from '@shop/contracts';
+import { adminProductListQuerySchema, LOCALES, PRODUCT_STATUSES } from '@shop/contracts';
+import type { AdminProductList, AdminProductSummary, Locale } from '@shop/contracts';
 import type { Loaded } from '@shop/next-session/api-result';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
@@ -46,6 +46,8 @@ describe('the products page address', () => {
         q: 'x'.repeat(101),
         category: 'льон',
         status: ['draft', 'active'],
+        // Every product has a Ukrainian name.
+        untranslated: 'uk',
         cursor: 'не курсор',
       }),
     ).toEqual({});
@@ -56,6 +58,8 @@ describe('the products page address', () => {
     const views: ProductsView[] = [
       {},
       { q: 'льон & бавовна', category: CATEGORY, cursor: 'a-b_c' },
+      { untranslated: 'en' },
+      { untranslated: 'ru' },
       ...PRODUCT_STATUSES.map((status) => ({ status })),
     ];
     for (const view of views) {
@@ -69,6 +73,7 @@ describe('the products page address', () => {
   it('knows whether staff narrowed the list', () => {
     expect(isFiltered({ cursor: 'abc' })).toBe(false);
     expect(isFiltered({ status: 'draft' })).toBe(true);
+    expect(isFiltered({ untranslated: 'ru' })).toBe(true);
   });
 });
 
@@ -82,8 +87,11 @@ function html(element: ReturnType<typeof createElement>): string {
 }
 
 const categories = [{ id: CATEGORY, name: 'Льон', level: 2 }];
-const results = (view: ProductsView, loaded: Loaded<AdminProductList>) =>
-  html(createElement(ProductResults, { view, loaded, categories }));
+const results = (
+  view: ProductsView,
+  loaded: Loaded<AdminProductList>,
+  languages: readonly Locale[] = LOCALES,
+) => html(createElement(ProductResults, { view, loaded, categories, languages }));
 const page = (items: AdminProductSummary[], nextCursor: string | null = null) =>
   ({ ok: true, data: { items, nextCursor } }) as const;
 
@@ -126,6 +134,19 @@ describe('ProductResults', () => {
     const stocked = { ...piece, stock: { available: 1200, soldOutVariants: 0 } };
     expect(results({}, page([stocked]))).toContain('1 200 шт.');
     expect(results({}, page([stocked]))).not.toContain('закінч');
+  });
+
+  it('shows the languages without a name that customers can choose (#775)', () => {
+    const named = (name: AdminProductSummary['name']) => page([{ ...FABRIC, name }]);
+    const all = { uk: 'Льон', en: 'Linen', ru: 'Лён' };
+    expect(results({}, named({ uk: 'Льон' }))).toContain('>Без перекладу: EN, RU<');
+    expect(results({}, named({ uk: 'Льон', en: 'Linen' }))).toContain('>Без перекладу: RU<');
+    expect(results({}, named(all))).not.toContain('Без перекладу:');
+    expect(results({}, named({ uk: 'Льон' }), ['uk', 'en'])).toContain('>Без перекладу: EN<');
+    expect(results({}, named({ uk: 'Льон' }), ['uk'])).not.toContain('Без перекладу:');
+    // Staff look for it, to translate before it is turned on.
+    const searched = results({ untranslated: 'ru' }, named({ uk: 'Льон' }), ['uk']);
+    expect(searched).toContain('>Без перекладу: RU<');
   });
 
   it('keeps the filters on the next page', () => {

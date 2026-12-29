@@ -2815,6 +2815,8 @@ export interface components {
                     categoryId?: string;
                     status?: components["schemas"]["ProductStatus"];
                     q?: string;
+                    /** @enum {string} */
+                    untranslated?: "en" | "ru";
                 };
             };
             change: components["schemas"]["BulkProductChange"];
@@ -11323,6 +11325,7 @@ export interface operations {
                 categoryId?: string;
                 status?: components["schemas"]["ProductStatus"];
                 q?: string;
+                untranslated?: "en" | "ru";
             };
             header?: never;
             path?: never;

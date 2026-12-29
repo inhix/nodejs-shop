@@ -1,4 +1,4 @@
-import type { AdminProductSummary } from '@shop/contracts';
+import type { AdminProductSummary, Locale } from '@shop/contracts';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import type { CategoryOption } from '../categories/category-tree';
 import { SmallImage } from '../images/small-image';
 import { WHOLE_ROW } from '../staff/whole-row';
+import { MissingNames } from './missing-names';
 import { ProductStatusBadge } from './product-status-badge';
 import { useProductWords } from './use-product-words';
 
@@ -15,12 +16,14 @@ const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['price', 'stock
 interface ProductTableProps {
   products: readonly AdminProductSummary[];
   categories: readonly CategoryOption[];
+  /** Whose missing names are shown. */
+  languages: readonly Locale[];
   /** A checkbox for the product. */
   choice: (product: AdminProductSummary) => ReactNode;
 }
 
 /** The products as a table, or as cards where a table does not fit (a phone). */
-export function ProductTable({ products, categories, choice }: ProductTableProps) {
+export function ProductTable({ products, categories, languages, choice }: ProductTableProps) {
   const t = useTranslations('Products');
   const { priceRange } = useProductWords();
   const names = new Map(categories.map(({ id, name }) => [id, name]));
@@ -58,6 +61,7 @@ export function ProductTable({ products, categories, choice }: ProductTableProps
                     <div className="text-muted-foreground">
                       {t('variants', { count: product.variantCount })}
                     </div>
+                    <MissingNames name={product.name} languages={languages} />
                   </div>
                 </div>
               </th>
@@ -97,8 +101,9 @@ export function ProductTable({ products, categories, choice }: ProductTableProps
                   <ProductStock product={product} />
                 </div>
               </div>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 <ProductStatusBadge status={product.status} />
+                <MissingNames name={product.name} languages={languages} />
               </div>
             </div>
           </li>
