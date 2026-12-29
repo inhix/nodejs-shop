@@ -19,6 +19,7 @@ import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
+import { isDatabaseBusy } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService, NO_STOCK } from '../inventory/inventory.service.js';
@@ -136,11 +137,18 @@ export class BulkProductsService {
   }
 
   private async saveOne(edit: BulkProductEdit, context: AuditContext): Promise<BulkProductResult> {
+    const save = () => this.db.transaction((tx) => this.write(tx, edit, context));
     try {
-      return await this.db.transaction((tx) => this.write(tx, edit, context));
+      return await save().catch((error: unknown) => {
+        // An order or a colleague held the product: once more, as staff would do themselves.
+        if (isDatabaseBusy(error)) return save();
+        throw error;
+      });
     } catch (error) {
       const outcome = refusal(error);
-      if (outcome === 'failed') {
+      if (isDatabaseBusy(error)) {
+        this.logger.warn({ err: error, productId: edit.productId }, 'Bulk edit: database busy');
+      } else if (outcome === 'failed') {
         this.logger.error({ err: error, productId: edit.productId }, 'Bulk edit failed');
       }
       return { productId: edit.productId, outcome, version: null, variants: [] };
@@ -153,6 +161,7 @@ export class BulkProductsService {
     context: AuditContext,
   ): Promise<BulkProductResult> {
     let changed = false;
+    let saleChanged = false;
     let current = version;
     const savedVariants: BulkProductResult['variants'] = [];
     // First the product, which also locks it before its variants.
@@ -160,8 +169,8 @@ export class BulkProductsService {
       const saved = await this.products.updateIn(tx, productId, { version, ...fields }, context);
       current = saved.product.version;
       if (saved.changed) changed = true;
+      if (saved.saleChanged) saleChanged = true;
     }
-    let saleChanged = false;
     for (const { id, version: seen, price, sale } of variants) {
       const [found] = await tx
         .select({ measure: productVariants.measure })

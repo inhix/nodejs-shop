@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
@@ -12,8 +13,8 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { AdminProduct, BulkProductPreview, BulkProductResult, Role } from '@shop/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { productImages, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -244,6 +245,46 @@ describe('bulk editing of products (real Postgres)', () => {
       .from(outboxEvents)
       .where(eq(outboxEvents.aggregateId, linen.id));
     expect(events).toHaveLength(1);
+  });
+
+  it('tries once more when the database is busy, and reports that only as a warning', async () => {
+    const linen = await fabric(await newCategory(), [20_000]);
+    const error = vi.spyOn(Logger.prototype, 'error');
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    /** Postgres gives up on the lock in the next `times` tries: a sequence counts them. */
+    const busyFor = async (times: number) => {
+      await database.db.execute(
+        sql.raw(`
+        DROP SEQUENCE IF EXISTS tries;
+        CREATE SEQUENCE tries;
+        CREATE OR REPLACE FUNCTION be_busy() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+        BEGIN
+          IF nextval('tries') <= ${String(times)} THEN
+            RAISE EXCEPTION 'busy' USING ERRCODE = 'lock_not_available';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE OR REPLACE TRIGGER busy BEFORE UPDATE ON product_variants
+          FOR EACH ROW EXECUTE FUNCTION be_busy();
+      `),
+      );
+    };
+    try {
+      await busyFor(2);
+      const items = await preview({ ids: [linen.id] }, percent(1_000));
+      expect(await save(edits(items))).toMatchObject([{ outcome: 'failed' }]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(await prices(linen.id)).toEqual([20_000]);
+
+      await busyFor(1);
+      expect(await save(edits(items))).toMatchObject([{ outcome: 'changed' }]);
+      expect(await prices(linen.id)).toEqual([22_000]);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      await database.db.execute(sql.raw('DROP TRIGGER busy ON product_variants'));
+      vi.restoreAllMocks();
+    }
   });
 
   it('leaves alone what a colleague changed since the preview, and saves the others', async () => {

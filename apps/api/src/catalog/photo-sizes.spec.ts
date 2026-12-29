@@ -72,6 +72,19 @@ describe('makePhotoSizes', () => {
     expect((await last(1200, 1600)).map(({ width }) => width)).toEqual([1200]);
   });
 
+  it('makes the last copy of a very long photo narrower: WebP ends at 16383 px', async () => {
+    const sizes = await shapes(await photo(2500, 18_000).jpeg().toBuffer(), true);
+    expect(sizes.map(({ width }) => width)).toEqual([160, 400, 800, 1200, 2275]);
+    expect(sizes.at(-1)?.made).toEqual([2275, 16_380]);
+  });
+
+  it('opens the photo of a 50 MP phone', async () => {
+    const original = await photo(8160, 6144).jpeg().toBuffer();
+    expect((await shapes(original, true)).map(({ width }) => width)).toEqual([
+      160, 400, 800, 1200, 2400,
+    ]);
+  });
+
   it('turns a photo the way it is shown', async () => {
     const lying = await photo(900, 600).withMetadata({ orientation: 6 }).jpeg().toBuffer();
     expect((await shapes(lying)).at(-1)?.made).toEqual([600, 900]);
@@ -95,7 +108,7 @@ describe('makePhotoSizes', () => {
 
   it('refuses a damaged file, one that is no photo, and one too big to open', async () => {
     const whole = await photo(900, 600).jpeg().toBuffer();
-    const huge = await photo(7100, 7100).png().toBuffer();
+    const huge = await photo(7200, 7200).png().toBuffer();
     for (const file of [whole.subarray(0, 1000), Buffer.from('not a photo'), huge]) {
       await expect(makePhotoSizes(file)).rejects.toThrow(UnreadablePhotoError);
     }

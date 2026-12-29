@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { previewBulk, saveBulk } from './bulk-actions';
-import { changeIn, editsOf, priceLines, undoOf } from './bulk-edit';
+import { changeIn, editsOf, priceLines, requestsOf, undoOf } from './bulk-edit';
 import { BulkPreview } from './bulk-preview';
 import { BulkResult } from './bulk-result';
 
@@ -264,8 +264,25 @@ describe('the actions', () => {
     post.mockRejectedValueOnce(new TypeError('fetch failed'));
     expect(await saveBulk(editsOf([DRAFT]))).toBeNull();
     expect(refresh).toHaveBeenCalledOnce();
-    expect(await saveBulk([])).toBeNull();
+    expect(await saveBulk([])).toBe('notSaved');
     expect(post).toHaveBeenCalledOnce();
+
+    // Some of the products may be saved before the server fails, none when it refuses the request.
+    post.mockResolvedValueOnce(answer({}, 500));
+    expect(await saveBulk(editsOf([DRAFT]))).toBeNull();
+    post.mockResolvedValueOnce(answer({}, 413));
+    expect(await saveBulk(editsOf([DRAFT]))).toBe('notSaved');
+  });
+
+  it('send many products in several requests, each small enough', () => {
+    const [edit] = editsOf([PRICED]);
+    if (edit === undefined) throw new Error('No edit');
+    const edits = Array.from({ length: 5 }, () => edit);
+    const { length } = JSON.stringify(edit);
+    expect(requestsOf(edits, 2 * length).map((request) => request.length)).toEqual([2, 2, 1]);
+    expect(requestsOf(edits, 1).flat()).toEqual(edits);
+    expect(requestsOf(edits)).toEqual([edits]);
+    expect(requestsOf([])).toEqual([]);
   });
 });
 

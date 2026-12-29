@@ -27,10 +27,13 @@ export const PHOTO_SIZES_VERSION = 2;
 export const PHOTO_SIZE_TYPE = 'image/webp';
 
 /**
- * As much as phones make. A progressive JPEG or an interlaced PNG is opened whole: at this size the
+ * As much as phones make: a 50 MP one's photo is 8160 × 6144. A progressive JPEG or an interlaced PNG is opened whole: at this size the
  * worst of them took 765 MB, and at twice the size they stopped the worker, which has 1 GB (#686 B1).
  */
-const MAX_PIXELS = 50_000_000;
+const MAX_PIXELS = 51_000_000;
+
+/** WebP cannot be longer than this, so a very long photo gets a narrower last copy. */
+const MAX_WEBP_SIDE = 16_383;
 
 /** Fabric is chosen by colour, so better than the usual 80 (#648, decision 3). */
 const QUALITY = 85;
@@ -78,7 +81,9 @@ export async function makePhotoSizes(original: Uint8Array, large = false): Promi
     const own = (await photo.metadata()).autoOrient;
     const shorterSide = Math.min(own.width, own.height);
     const wanted = [...PHOTO_WIDTHS, ...(large ? [LARGE_PHOTO_WIDTH] : [])];
-    const widths = [...new Set(wanted.map((width) => Math.min(width, shorterSide)))];
+    const longerSide = Math.max(own.width, own.height);
+    const widest = Math.min(shorterSide, Math.floor((MAX_WEBP_SIDE * shorterSide) / longerSide));
+    const widths = [...new Set(wanted.map((width) => Math.min(width, widest)))];
     const sizes: PhotoSize[] = [];
     // One after another: the worker has half a processor and other jobs.
     for (const width of widths) {
