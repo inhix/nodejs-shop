@@ -1,22 +1,32 @@
 # A test shop with hundreds of products
 
 `pnpm seed:shop` fills an **empty** shop with made-up products (#781): 21 categories in two levels and
-300 products in about a minute, or as many as `--products` says (up to 5000). It enters them through the admin's own
-services, so they follow the same rules as products typed by staff.
+300 products in about a minute, or as many as `--products` says (up to 5000). It enters them through the
+admin's own services, so they follow the same rules as products typed by staff.
 
-The shop is the same every time, except that its sales are planned around today:
+The shop is the same every time, except that its sales and orders are dated around today:
 
 - fabrics by the metre and goods by the piece, with descriptions, SEO titles and descriptions, details,
   colours, sizes, samples and stock;
 - every tenth product only in Ukrainian, and every tenth without Russian;
-- every eighth sold out, some with one variant sold out; every ninth with a sale (on now, planned, or on its last day);
+- every eighth sold out, some with one variant sold out; every ninth with a sale (on now, planned, or on
+  its last day);
 - drawn photos: a fabric's pattern in each of its colours, simple drawings of other goods and a picture
   for every category; every twelfth product has no photo;
-- a few drafts and archived products, and one very long name.
+- a few drafts and archived products, and one very long name;
+- the settings: the line above the header, contact links, phone, email and opening hours;
+- eight customers and a staff member, all with one password that the command shows once, at its end;
+- six discount codes: for any order, from a minimum, used up, not started, over and switched off;
+- 40 orders of the last two months, by customers and guests, in every status cash on delivery has, with
+  discounts, samples and notes.
 
-It refuses a shop that has any product or category, and `NODE_ENV=production`. It adds no orders
-or customers. It also refuses a bucket that has photos in it already. `--no-photos` leaves them out and
-needs no storage.
+There are no card orders: no bank would know their payments, so the shop could neither check nor refund
+them. The parcels' numbers are zeros at the front, which no real parcel has. With a real Nova Poshta key the
+shop asks about those on their way and is told they do not exist: leave `NOVA_POSHTA_API_KEY` empty.
+Nobody is sent an email about these orders. Where Nova Poshta's directory is empty, the command adds four made-up branches.
+
+It refuses a shop that has any product or category, and `NODE_ENV=production`. It also refuses a bucket
+that has photos in it already. `--no-photos` leaves them out and needs no storage. `--no-orders` leaves out users, discount codes and orders.
 
 ## Beside the usual shop
 

@@ -238,7 +238,7 @@ pnpm infra:reset                  # stop them and DELETE local data volumes
 pnpm db:generate                  # generate a migration from schema changes (commit it)
 pnpm db:migrate                   # build the API and apply pending migrations to the .env database
 pnpm db:check                     # validate migration files and that they match the schema
-pnpm seed:shop                    # fill an EMPTY test shop with 300 made-up products, --products for more (docs/runbooks/test-shop.md)
+pnpm seed:shop                    # fill an EMPTY test shop with 300 made-up products and 40 orders, --products for more (docs/runbooks/test-shop.md)
 pnpm --filter @shop/api dev       # API with reload on http://127.0.0.1:3000 (API docs at /docs)
 pnpm --filter @shop/api dev:worker   # worker with reload, after the API's dev build (health on :3003)
 pnpm --filter @shop/storefront dev   # storefront on http://127.0.0.1:3001

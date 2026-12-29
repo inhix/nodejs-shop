@@ -149,7 +149,12 @@ export const moduleBoundaries = [
   },
   {
     files: ['src/**/*.ts'],
-    ignores: [...MODULES.map((module) => `src/${module}/**`), 'src/database/**'],
+    ignores: [
+      ...MODULES.map((module) => `src/${module}/**`),
+      'src/database/**',
+      // `pnpm seed:shop` gives a test shop accounts, parcels and a past, which no service offers.
+      'src/dev/test-shop/direct-writes.ts',
+    ],
     rules: restrict(MODULES),
   },
 ];

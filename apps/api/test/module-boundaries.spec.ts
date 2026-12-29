@@ -59,6 +59,13 @@ describe('module boundaries (eslint.module-boundaries.js)', () => {
     expect(isRejected('src/health/probe.ts', '../catalog/catalog.schema.js')).toBe(true);
   });
 
+  it('lets one file of the test shop seed write tables, and no other of its files', () => {
+    const table = '../../orders/orders.schema.js';
+    expect(isRejected('src/dev/test-shop/direct-writes.ts', table)).toBe(false);
+    expect(isRejected('src/dev/test-shop/fill-people.ts', table)).toBe(true);
+    expect(isRejected('src/dev/direct-writes.ts', '../orders/orders.schema.js')).toBe(true);
+  });
+
   it('lets src/database re-export every table', () => {
     expect(isRejected('src/database/schema.ts', '../catalog/catalog.schema.js')).toBe(false);
   });
