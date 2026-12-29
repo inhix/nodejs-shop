@@ -104,6 +104,11 @@ test('a sold-out product is easy to see in lists, and read out after its name (#
   await page.goto('/');
   const newest = page.getByRole('region', { name: 'Новинки' });
   await expect(newest.getByRole('link', { name: /^Тканина 24.*Немає в наявності$/ })).toBeVisible();
+  // The strip scrolls sideways on a phone; the page itself must not.
+  const tooWide = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(tooWide).toBe(0);
 });
 
 test('"Показати ще" adds the next page and moves the focus to it', async ({ page }, testInfo) => {

@@ -39,7 +39,7 @@ export function ProductCard({
   return (
     <Link
       href={`/product/${product.slug}`}
-      className="group flex h-full flex-col border bg-card transition-shadow hover:shadow-md"
+      className="group relative flex h-full flex-col border bg-card transition-shadow hover:shadow-md"
     >
       <span className="relative flex aspect-square items-center justify-center overflow-hidden bg-muted text-muted-foreground">
         {product.image === null ? (

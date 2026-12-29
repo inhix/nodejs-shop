@@ -18,7 +18,9 @@ export function CaptionCard({ product }: { product: ProductSummary }) {
   const t = useTranslations('Catalog.product');
   const locale = useLocale();
   return (
-    <Link href={`/product/${product.slug}`} className="group flex flex-col gap-2">
+    // `relative` holds the hidden text: without it, the text of a card further along the phone's
+    // strip lies beside the screen, and the whole page scrolls sideways.
+    <Link href={`/product/${product.slug}`} className="group relative flex flex-col gap-2">
       <span className="relative flex aspect-square items-center justify-center overflow-hidden border bg-muted text-muted-foreground">
         {product.image === null ? (
           <ImageIcon aria-hidden className="size-8" />
