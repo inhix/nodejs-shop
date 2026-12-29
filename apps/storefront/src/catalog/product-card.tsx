@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '../i18n/navigation';
 import { OldPrice, SaleBadge } from '../product/sale-price';
 import { cardDetails, MAX_CARD_SWATCHES } from '../fabric/fabric-text';
+import { nameLanguage } from './name-language';
 
 /**
  * How wide a card's image is drawn: 2 or 3 (md) columns of the screen; from `xl` the page is 1240 px
@@ -53,7 +54,10 @@ export function ProductCard({
         {product.sale !== null && <SaleBadge sale={product.sale} shape="hanging" />}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">
-        <Heading className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
+        <Heading
+          lang={nameLanguage(product, locale)}
+          className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm"
+        >
           {product.name}
         </Heading>
         {details !== null && (
