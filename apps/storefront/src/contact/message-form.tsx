@@ -7,21 +7,23 @@ import { useActionState } from 'react';
 
 import { AuthField } from '../account/auth-field';
 import { fieldErrorKey, formErrorMessage } from '../account/auth-messages';
+import { keepingTyped } from '../account/keeping-typed';
 import { LongTextField } from '../account/long-text-field';
 import type { AuthFormState } from '../account/form-actions';
 import { Link } from '../i18n/navigation';
-import { TRAP_FIELD } from './message-fields';
+import { MESSAGE_FIELDS, TRAP_FIELD } from './message-fields';
 import type { MessageField } from './message-fields';
 import { sendMessage } from './send-message';
 
 const INITIAL: AuthFormState = { at: 0 };
+const send = keepingTyped(sendMessage, MESSAGE_FIELDS);
 
 /** On the contacts page (#695): a message to the shop, answered by email. */
 export function MessageForm() {
   const t = useTranslations('Contact');
   const tAuth = useTranslations('Auth');
   const locale = useLocale();
-  const [state, action, pending] = useActionState(sendMessage, INITIAL);
+  const [state, action, pending] = useActionState(send, INITIAL);
   const formError = formErrorMessage(state);
   const field = (name: MessageField) => {
     const code = state.fieldErrors?.[name];

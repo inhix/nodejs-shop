@@ -18,8 +18,10 @@ import { ProductForm } from '../products/product-form';
 import { StockForm } from '../products/stock-form';
 import { VariantForm } from '../products/variant-form';
 import { StepForm } from '../second-factor/step';
+import { ContactLinksForm } from '../settings/contact-links-form';
+import { LanguagesForm } from '../settings/languages-form';
 import { BulkForm } from '../waybills/bulk-form';
-import { answerOr } from './lost-answer';
+import { answerOr } from '@shop/next-session/lost-answer';
 
 type Action = (previous: object, form: FormData) => Promise<object>;
 
@@ -47,6 +49,8 @@ vi.mock('../products/product-form-actions', () => ({
 }));
 vi.mock('../products/variant-actions', () => ({ saveVariant: noAnswer, setStock: noAnswer }));
 vi.mock('../categories/category-form-actions', () => ({ saveCategory: noAnswer }));
+vi.mock('../settings/contact-links-actions', () => ({ saveContactLinks: noAnswer }));
+vi.mock('../settings/languages-actions', () => ({ saveLanguages: noAnswer }));
 vi.mock('../discounts/discount-actions', () => ({
   createDiscount: noAnswer,
   saveDiscount: noAnswer,
@@ -198,6 +202,18 @@ describe('an answer lost between the browser and the admin app', () => {
       expect(await (given.actions[0] as Action)({}, data)).toMatchObject(state);
     },
   );
+
+  it.each([
+    ['the contact links', createElement(ContactLinksForm, { links: { version: 1, links: [] } })],
+    ['the languages', createElement(LanguagesForm, { languages: { version: 1, off: [] } })],
+  ])('says for %s that they may be saved', async (_name, form) => {
+    renderToStaticMarkup(
+      createElement(NextIntlClientProvider, { locale: 'uk', messages, children: form }),
+    );
+    expect(await (given.actions[0] as Action)({}, new FormData())).toEqual({
+      result: 'unavailable',
+    });
+  });
 
   it('says at a second-factor step that it may have worked', async () => {
     const step = createElement(StepForm, {

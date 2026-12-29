@@ -13,7 +13,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
-import { answerOr } from '../staff/lost-answer';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { detailsToCopy, findCopySources } from './copy-details-actions';
 import type { CopySource } from './copy-details-actions';
 import { hasDetails } from './details-fill';

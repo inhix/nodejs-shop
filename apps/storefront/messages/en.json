@@ -283,6 +283,7 @@
       "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "rateLimitedHours": "Too many attempts. Try again in about {hours, plural, one {# hour} other {# hours}}.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
+      "connectionLost": "No answer came back. Check your internet connection and try again. What you typed is still here.",
       "generic": "Something went wrong. Try again.",
       "resetLinkInvalid": "This link is invalid or has expired. Request a new one below.",
       "alreadyVerified": "Your email is already confirmed.",

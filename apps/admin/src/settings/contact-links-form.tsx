@@ -3,18 +3,28 @@
 import type { AdminContactLinks, ContactNetwork } from '@shop/contracts';
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
+import { answerOr } from '@shop/next-session/lost-answer';
 import { startTransition, useActionState, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { saveContactLinks } from './contact-links-actions';
+import type { TypedContactLinks } from './contact-links-actions';
 import { ContactLinkRow } from './contact-link-row';
 import { CONTACT_GROUPS, moved, rowsOf } from './contact-links-state';
-import type { ContactRow } from './contact-links-state';
+import type { ContactLinksState, ContactRow } from './contact-links-state';
+import { useLastSaved } from './use-last-saved';
+
+const send = (previous: ContactLinksState, typed: TypedContactLinks) =>
+  answerOr<ContactLinksState>(
+    () => saveContactLinks(previous, typed),
+    () => ({ result: 'unavailable' }),
+  );
 
 /** The shop's social media and messengers (#685), saved together with one button. */
-export function ContactLinksForm({ links }: { links: AdminContactLinks }) {
+export function ContactLinksForm({ links: loaded }: { links: AdminContactLinks }) {
   const t = useTranslations('Settings');
-  const [state, run, pending] = useActionState(saveContactLinks, {});
+  const [state, run, pending] = useActionState(send, {});
+  const links = useLastSaved(loaded, state, pending);
   const { result, invalid = [] } = state;
   return (
     <div className="flex max-w-3xl flex-col gap-6">

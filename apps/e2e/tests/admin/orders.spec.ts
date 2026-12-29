@@ -52,13 +52,37 @@ test('a cash on delivery order is packed, gets a printed waybill and is shipped'
   await notes.getByRole('button', { name: 'Зберегти нотатку' }).click();
   await expect(notes.getByRole('listitem')).toContainText('Телефонували, не відповідає.');
   await expect(notes.getByLabel('Нотатка для колег')).toBeHidden();
+
+  // A note half typed stays when the connection drops, and when a colleague adds one meanwhile.
+  const draft = notes.getByLabel('Нотатка для колег');
+  await notes.getByText('Додати нотатку').click();
+  await draft.fill('Просили подзвонити ввечері.');
+  await page.route('**/orders/**', (route) => route.abort());
+  await notes.getByRole('button', { name: 'Зберегти нотатку' }).click();
+  await expect(notes.getByText(/не відповів/)).toBeVisible();
+  await expect(draft).toHaveValue('Просили подзвонити ввечері.');
+  await page.unroute('**/orders/**');
+  const colleague = await office.newPage();
+  await colleague.goto(page.url());
+  const theirs = colleague.getByRole('region', { name: 'Нотатки працівників' });
+  await hydrated(theirs.getByRole('button', { name: 'Зберегти нотатку', includeHidden: true }));
+  await theirs.getByText('Додати нотатку').click();
+  await theirs.getByLabel('Нотатка для колег').fill('Зайва нотатка.');
+  await theirs.getByRole('button', { name: 'Зберегти нотатку' }).click();
+  await expect(theirs.getByText('Зайва нотатка.')).toBeVisible();
+  await colleague.close();
+  await notes.getByText('Видалити', { exact: true }).click();
+  await notes.getByRole('button', { name: 'Так, видалити' }).click();
+  await expect(notes.getByText('Зайва нотатка.')).toBeVisible();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue('Просили подзвонити ввечері.');
   await page.goto('/orders');
   await expect(row.getByText('Є нотатка працівника')).toBeVisible();
   await page.getByRole('link', { name: `№${number}` }).click();
   await notes.getByText('Видалити', { exact: true }).click();
   await notes.getByRole('button', { name: 'Так, видалити' }).click();
-  await expect(notes.getByRole('listitem')).toContainText('Нотатку видалено');
-  await expect(notes.getByText('Телефонували, не відповідає.')).toHaveCount(0);
+  await expect(notes.getByText('Нотатку видалено', { exact: true })).toHaveCount(2);
+  await expect(notes.getByText('Зайва нотатка.')).toHaveCount(0);
   await shop.reload();
   await expect(shop.getByText(/нотатк/i)).toHaveCount(0);
 

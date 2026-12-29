@@ -1,4 +1,4 @@
-import { unstable_rethrow } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation.js';
 
 /**
  * What `ask` answers, or `lost` when no answer came: the connection to this app broke, or it was

@@ -8,7 +8,7 @@ import { useActionState } from 'react';
 import { typedIn } from '../products/form-input';
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { fieldIn, TRANSLATIONS } from '../staff/languages';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { SearchTextsFields } from '../staff/search-texts-fields';
 import { SelectField } from '../staff/select-field';

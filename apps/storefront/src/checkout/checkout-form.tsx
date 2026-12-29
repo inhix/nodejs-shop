@@ -67,7 +67,7 @@ export function CheckoutForm({
   awaitingPayment = null,
   session,
   prefill,
-  lastDelivery = null,
+  lastDelivery: loadedDelivery = null,
   options,
   samplesOnly,
   expected,
@@ -80,6 +80,8 @@ export function CheckoutForm({
   const form = useRef<HTMLFormElement>(null);
   const formId = useId();
   const [firstSession] = useState(session);
+  // As it was at first too: new prices load the page again, and the customer may have chosen since.
+  const [lastDelivery] = useState(loadedDelivery);
   const fieldErrorCount = Object.keys(state.fieldErrors ?? {}).length;
   // After a refusal by field, the button is far below the fields: take the customer to the
   // first one marked, or to the first error message when no input is (payment, point).

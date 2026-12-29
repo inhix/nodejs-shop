@@ -8,7 +8,7 @@ import { useActionState } from 'react';
 import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { SelectField } from '../staff/select-field';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { createProduct } from './product-form-actions';

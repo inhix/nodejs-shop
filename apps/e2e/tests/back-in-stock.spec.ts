@@ -52,6 +52,11 @@ test('a visitor asks for an email when a sold-out fabric is back, and staff see 
 
   const email = uniqueEmail();
   await page.getByLabel('Електронна пошта').fill(email);
+  await page.route('**/product/**', (route) => route.abort());
+  await askButton(page).click();
+  await expect(page.getByText('Відповідь не надійшла.')).toBeVisible();
+  await expect(page.getByLabel('Електронна пошта')).toHaveValue(email);
+  await page.unroute('**/product/**');
   await askButton(page).click();
   const done = page.getByText(`Готово! Ми напишемо на ${email}`);
   await expect(done).toBeVisible();

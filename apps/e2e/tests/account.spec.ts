@@ -98,6 +98,18 @@ test("checkout remembers the branch of the customer's last order (#753)", async 
   await expect(city).toHaveValue('Тестоград');
   await expect(page.getByRole('radio', { name: /Поштомат №20001/ })).toBeVisible();
 
+  // One more in the cart, from another tab: new prices load the page again, and nothing else moves.
+  const tab = await page.context().newPage();
+  await addToCart(tab, stack().products.hat);
+  await tab.close();
+  const branch = page.getByRole('radio', { name: /Відділення №1/ });
+  await branch.check();
+  await page.getByLabel('Телефон').fill(uniquePhone());
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page.getByText(/^Сума змінилася/)).toBeVisible();
+  await expect(branch).toBeChecked();
+  await expect(city).not.toBeFocused();
+
   // Had the last order gone to a locker, paying on delivery would drop it and say why.
   runSql(
     CONTAINERS.postgres,

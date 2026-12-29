@@ -8,7 +8,7 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { fieldIn } from '../staff/languages';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { saveInfoLine } from './info-line-actions';

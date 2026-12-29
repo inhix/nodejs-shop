@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
-import { keepingTyped } from '../staff/lost-answer';
+import { keepingTyped } from '@shop/next-session/lost-answer';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { ORDER_PAGE_ACTIONS } from './order-action-state';
 import type { OrderActionState, OrderPageAction } from './order-action-state';
