@@ -125,6 +125,25 @@ export function editsOf(items: readonly BulkProductPreviewItem[]): BulkEdits {
   }));
 }
 
+/** The API and the admin's own server take 1 MB; well under it, also for the text around. */
+const MAX_REQUEST_LENGTH = 500_000;
+
+/** The same edits in requests that are not too large: 200 products can have thousands of variants. */
+export function requestsOf(edits: BulkEdits, maxLength = MAX_REQUEST_LENGTH): BulkEdits[] {
+  const requests: BulkEdits[] = [];
+  let length = Infinity;
+  for (const edit of edits) {
+    const own = JSON.stringify(edit).length;
+    length += own;
+    if (length > maxLength) {
+      requests.push([]);
+      length = own;
+    }
+    requests.at(-1)?.push(edit);
+  }
+  return requests;
+}
+
 /** The old values of what was changed, with the versions it has now. */
 export function undoOf(
   items: readonly BulkProductPreviewItem[],

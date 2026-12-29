@@ -145,6 +145,20 @@ export class EmailService {
     return this.settings?.shopName;
   }
 
+  /** Whether this email is out, or refused for good: `sendOnce` would not send it again. */
+  async isSettled(dedupKey: string): Promise<boolean> {
+    const alreadyOut = this.unsaved.get(dedupKey);
+    if (alreadyOut !== undefined) {
+      await this.saveSent(dedupKey, alreadyOut);
+      return true;
+    }
+    const [row] = await this.db
+      .select({ status: emailMessages.status })
+      .from(emailMessages)
+      .where(eq(emailMessages.dedupKey, dedupKey));
+    return row !== undefined && row.status !== 'pending';
+  }
+
   async sendOnce(email: EmailToSend): Promise<SendOutcome> {
     if (this.sender === undefined || this.settings === undefined) return 'not_configured';
     const alreadyOut = this.unsaved.get(email.dedupKey);

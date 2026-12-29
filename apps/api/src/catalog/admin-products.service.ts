@@ -55,7 +55,14 @@ import {
 } from './editing.js';
 import { firstImages, imagesOf, toAdminImages } from './images.js';
 import { imageFields, photoLinks } from './photo-sizes.js';
-import { saleBeside, saleColumns, storedSale, storedSaleOf, toVariantSale } from './sale-price.js';
+import {
+  haveSale,
+  saleBeside,
+  saleColumns,
+  storedSale,
+  storedSaleOf,
+  toVariantSale,
+} from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { rememberProductSlug } from './old-slugs.js';
 import { TextImagesService } from './text-images.service.js';
@@ -221,6 +228,9 @@ function likePattern(text: string): string {
   return `%${text.replaceAll(/[\\%_]/g, (character) => `\\${character}`)}%`;
 }
 
+/** What a product with these variants, new or gone, changes in the shop. */
+const kindOf = (variants: readonly VariantRow[]) => (haveSale(variants) ? 'sale' : 'product');
+
 /** The products a list's filter finds, without the deleted ones. */
 export function productFilter({
   categoryId,
@@ -228,7 +238,7 @@ export function productFilter({
   q,
 }: Pick<AdminProductListQuery, 'categoryId' | 'status' | 'q'>): SQL | undefined {
   const pattern = q === undefined ? undefined : likePattern(q);
-  // The subquery names the outer column as "products"."id" on purpose: Drizzle renders
+  // The subqueries name the outer columns as "products"."id" on purpose: Drizzle renders
   // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
   return and(
     isNull(products.deletedAt),
@@ -239,7 +249,10 @@ export function productFilter({
     pattern === undefined
       ? undefined
       : or(
-          sql`${products.name} ->> 'uk' ILIKE ${pattern}`,
+          sql`EXISTS (
+            SELECT 1 FROM jsonb_each_text("products"."name") AS names (language, name)
+            WHERE names.name ILIKE ${pattern}
+          )`,
           sql`EXISTS (
             SELECT 1 FROM ${productVariants} v
             WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
@@ -575,7 +588,7 @@ export class AdminProductsService {
         await this.inventory.createStockLevel(variant.id, tx);
         await this.recordVariantCreated(variant, context, tx);
       }
-      await writeCatalogChanged(this.outbox, 'product', product.id, tx);
+      await writeCatalogChanged(this.outbox, kindOf(variants), product.id, tx);
       return this.productResponse(product, variants, tx);
     });
   }
@@ -587,8 +600,9 @@ export class AdminProductsService {
   ): Promise<AdminProduct> {
     await this.textImages.assertStored(request.description);
     return this.db.transaction(async (tx) => {
-      const { product, variants, changed } = await this.updateIn(tx, id, request, context);
-      if (changed) await writeCatalogChanged(this.outbox, 'product', id, tx);
+      const saved = await this.updateIn(tx, id, request, context);
+      const { product, variants, changed, saleChanged } = saved;
+      if (changed) await writeCatalogChanged(this.outbox, saleChanged ? 'sale' : 'product', id, tx);
       return this.productResponse(product, variants, tx);
     });
   }
@@ -599,7 +613,13 @@ export class AdminProductsService {
     id: string,
     request: UpdateProductRequest,
     context: AuditContext,
-  ): Promise<{ product: ProductRow; variants: readonly VariantRow[]; changed: boolean }> {
+  ): Promise<{
+    product: ProductRow;
+    variants: readonly VariantRow[];
+    changed: boolean;
+    /** Its sales went on show with it, or away. */
+    saleChanged: boolean;
+  }> {
     const current = await lockActiveProduct(tx, id);
     if (current.version !== request.version) throw staleVersion('product', current.version);
     const variants = await activeVariants(tx, id);
@@ -616,7 +636,7 @@ export class AdminProductsService {
       { ...request, details },
     );
     if (Object.keys(changes).length === 0) {
-      return { product: current, variants, changed: false };
+      return { product: current, variants, changed: false, saleChanged: false };
     }
     if (request.categoryId !== undefined && 'categoryId' in changes) {
       await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -649,7 +669,8 @@ export class AdminProductsService {
       context,
       tx,
     );
-    return { product: updated, variants, changed: true };
+    const saleChanged = 'status' in changes && haveSale(variants);
+    return { product: updated, variants, changed: true, saleChanged };
   }
 
   /** Soft-deletes the product and its variants together. */
@@ -662,7 +683,7 @@ export class AdminProductsService {
         .update(productVariants)
         .set({ deletedAt, version: sql`${productVariants.version} + 1` })
         .where(and(eq(productVariants.productId, id), isNull(productVariants.deletedAt)))
-        .returning({ id: productVariants.id });
+        .returning(VARIANT_COLUMNS);
       await tx
         .update(products)
         .set({ deletedAt, version: current.version + 1 })
@@ -680,7 +701,7 @@ export class AdminProductsService {
           tx,
         );
       }
-      await writeCatalogChanged(this.outbox, 'product', id, tx);
+      await writeCatalogChanged(this.outbox, kindOf(variants), id, tx);
     });
   }
 
@@ -709,7 +730,7 @@ export class AdminProductsService {
       if (variant === undefined) throw new Error('Variant insert returned no row');
       await this.inventory.createStockLevel(variant.id, tx);
       await this.recordVariantCreated(variant, context, tx);
-      await writeCatalogChanged(this.outbox, 'product', productId, tx);
+      await writeCatalogChanged(this.outbox, kindOf([variant]), productId, tx);
       return this.variantResponse(variant, tx);
     });
   }
@@ -866,7 +887,7 @@ export class AdminProductsService {
           tx,
         );
       }
-      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
+      await writeCatalogChanged(this.outbox, kindOf([current]), current.productId, tx);
     });
   }
 

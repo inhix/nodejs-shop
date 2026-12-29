@@ -302,6 +302,20 @@ describe('admin products and variants (real Postgres)', () => {
       expect(adminProductListSchema.parse(byName.json()).items.map((item) => item.id)).toEqual([
         target.id,
       ]);
+      const names = { en: `Washed linen ${target.slug}`, ru: `Лён мягкий ${target.slug}` };
+      await call('PATCH', `/admin/products/${target.id}`, {
+        version: 1,
+        name: { ...target.name, ...names },
+      });
+      for (const name of Object.values(names)) {
+        const found = await call(
+          'GET',
+          `/admin/products?q=${encodeURIComponent(name.toLowerCase())}`,
+        );
+        expect(adminProductListSchema.parse(found.json()).items.map((item) => item.id)).toEqual([
+          target.id,
+        ]);
+      }
       const sku = target.variants[0]?.sku ?? '';
       const bySku = await call('GET', `/admin/products?q=${sku.toLowerCase()}`);
       expect(adminProductListSchema.parse(bySku.json()).items.map((item) => item.id)).toEqual([

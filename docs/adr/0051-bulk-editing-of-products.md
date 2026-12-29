@@ -21,7 +21,8 @@ the products. A wrong percent on 200 products is an expensive mistake, so it mus
   all. A refused product has its own `outcome` and does not stop the others.
 - **Undo is the same call** with the old values and the versions the save answered. A product
   changed again since then is refused as stale and keeps the newer change.
-- **At most 200 products** in one request, saved one after another while staff wait.
+- **At most 200 products** in one edit, saved one after another while staff wait. With many variants the
+  admin sends them in several requests, because one may have 1 MB (#769).
 
 ## Consequences
 

@@ -21,6 +21,8 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
+import { catalogChanged } from '../../src/catalog/catalog.events.js';
+import type { CatalogChanged } from '../../src/catalog/catalog.events.js';
 import { productVariants } from '../../src/catalog/catalog.schema.js';
 import { SaleDaysJob } from '../../src/catalog/sale-days.job.js';
 import { shopDay } from '../../src/catalog/sale-price.js';
@@ -97,7 +99,11 @@ describe('sale prices (#752, real Postgres)', () => {
     await database.stop();
   });
 
-  const admin = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object) =>
+  const admin = (
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    url: string,
+    payload?: object,
+  ) =>
     app.inject({
       method,
       url,
@@ -526,6 +532,57 @@ describe('sale prices (#752, real Postgres)', () => {
       expect(await kind()).toEqual({ kind: 'product' });
       await patched(renamed, { sale: null });
       expect(await kind()).toEqual({ kind: 'sale' });
+    });
+
+    it('so does a product or variant with a sale that comes or goes, and a bulk edit', async () => {
+      const kinds = async () => {
+        const rows = await database.db
+          .select()
+          .from(outboxEvents)
+          .where(eq(outboxEvents.eventType, catalogChanged.type));
+        await database.db.delete(outboxEvents);
+        return rows.map(({ payload }) => (payload as CatalogChanged).kind);
+      };
+      const plain = await created({ variants: [piece(50_000)] });
+      await kinds();
+      const reduced = await created({
+        variants: [piece(50_000), piece(50_000, { sale: sale(40_000) })],
+      });
+      expect(await kinds()).toEqual(['category', 'sale']);
+
+      const status = (id: string, version: number, to: string) =>
+        admin('PATCH', `/admin/products/${id}`, { version, status: to });
+      await status(reduced.id, 1, 'draft');
+      await status(plain.id, 1, 'draft');
+      expect((await kinds()).toSorted()).toEqual(['product', 'sale']);
+      await admin('PATCH', `/admin/products/${reduced.id}`, { version: 2, name: { uk: 'Льон' } });
+      expect(await kinds()).toEqual(['product']);
+
+      const bulk = async (edit: object) => {
+        const response = await admin('POST', '/admin/products/bulk', { products: [edit] });
+        expect(response.json()).toMatchObject({ results: [{ outcome: 'changed' }] });
+        return kinds();
+      };
+      expect(await bulk({ productId: reduced.id, version: 3, status: 'active' })).toEqual(['sale']);
+      expect(await bulk({ productId: plain.id, version: 2, status: 'active' })).toEqual([
+        'product',
+      ]);
+      const { id, version } = first(plain);
+      const variants = [{ id, version, sale: sale(30_000) }];
+      expect(await bulk({ productId: plain.id, version: 3, variants })).toEqual(['sale']);
+
+      const [kept, onSale] = reduced.variants;
+      await admin('DELETE', `/admin/variants/${onSale?.id ?? ''}?version=1`);
+      expect(await kinds()).toEqual(['sale']);
+      await admin(
+        'POST',
+        `/admin/products/${reduced.id}/variants`,
+        piece(9_000, { sale: sale(8_000) }),
+      );
+      expect(await kinds()).toEqual(['sale']);
+      expect(kept).toBeDefined();
+      await admin('DELETE', `/admin/products/${reduced.id}?version=4`);
+      expect(await kinds()).toEqual(['sale']);
     });
   });
 

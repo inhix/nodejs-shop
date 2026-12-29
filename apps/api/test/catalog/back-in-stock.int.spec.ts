@@ -5,7 +5,7 @@ import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { problemDetailsSchema } from '@shop/contracts';
 import { asc, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import {
@@ -251,6 +251,26 @@ describe('an email when a sold-out variant is back (#751, real Postgres, Redis d
     expect(sender.sent).toEqual([]);
     expect(await waiting()).toMatchObject([{ backSince: null, notifiedAt: null }]);
 
+    await setStock(id, 100);
+    await tenMinutesLater();
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  it('sends no second email when the first is out and the request could not be deleted', async () => {
+    const { id } = await variant();
+    await ask(id, { email: 'second@example.com' });
+    await setStock(id, 100);
+    const forget = vi
+      .spyOn(worker.get(BackInStockService), 'forget')
+      .mockRejectedValueOnce(new Error('the database is away'));
+    await expect(tenMinutesLater()).rejects.toThrow('away');
+    forget.mockRestore();
+    expect(sender.sent).toHaveLength(1);
+
+    // Sold out before the job runs again, and back later.
+    await setStock(id, 0);
+    await runEmailJob();
+    expect(await waiting()).toEqual([]);
     await setStock(id, 100);
     await tenMinutesLater();
     expect(sender.sent).toHaveLength(1);

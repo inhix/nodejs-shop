@@ -124,11 +124,12 @@ of a media origin that resizes: the real shop runs without AWS (ADR 0043).
 - **The number is the shorter side** (#686, 2026-12-27; the width before): the frames are square and the
   photo fills them, so a landscape photo's 400 px wide copy was only 267 px high and looked blurred in a
   400 px frame.
-- **Never enlarged:** a photo with a shorter side under 1200 px gets its last copy in its own size.
+- **Never enlarged:** a photo with a shorter side under 1200 px gets its last copy in its own size. A very
+  long one gets a narrower last copy, because WebP ends at 16383 px (#769).
 - **Colours:** quality 85, and the colour profile stays. Measured on 12 photos at 400 and 800 px, a whole
   photo's average colour moves by at most 0.3 ΔE2000; under about 1 nobody can see it. No other hidden
   data is kept (ADR 0015, #601).
-- **A photo that cannot be read** (damaged, or over 50 megapixels) gets a row without widths and stays as
+- **A photo that cannot be read** (damaged, or over 51 megapixels) gets a row without widths and stays as
   it is. The job fails once, so staff get one alert, and the log names the file.
 - **The originals stay,** so other sizes can be made later: raise `PHOTO_SIZES_VERSION`, and the job makes
   them again (#715; until then by deleting the rows). The older copies stay in use meanwhile.

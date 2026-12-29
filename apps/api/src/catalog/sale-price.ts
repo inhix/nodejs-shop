@@ -138,6 +138,11 @@ export function openSaleOf(row: SaleColumns): StoredSale | null {
   return sale === null || hasEnded(sale) ? null : sale;
 }
 
+/** Whether one of these is on sale or will be: then the shop's link to its sales depends on them. */
+export function haveSale(rows: readonly SaleColumns[]): boolean {
+  return rows.some((row) => openSaleOf(row) !== null);
+}
+
 export function toVariantSale(
   row: SaleColumns & { readonly measure: Measure; readonly currency: string },
 ): VariantSale | null {

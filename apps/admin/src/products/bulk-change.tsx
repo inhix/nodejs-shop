@@ -14,7 +14,16 @@ import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { previewBulk, saveBulk } from './bulk-actions';
 import type { BulkProblem } from './bulk-actions';
-import { BULK_FIELDS, changeIn, editsOf, PRICE_WAYS, SALE_WAYS, textIn, undoOf } from './bulk-edit';
+import {
+  BULK_FIELDS,
+  changeIn,
+  editsOf,
+  PRICE_WAYS,
+  requestsOf,
+  SALE_WAYS,
+  textIn,
+  undoOf,
+} from './bulk-edit';
 import type { BulkSelection, ChangeMistake } from './bulk-edit';
 import { BulkPreview } from './bulk-preview';
 import { BulkResult } from './bulk-result';
@@ -38,7 +47,9 @@ export function BulkChange({ selection, categories, onClose }: BulkChangeProps) 
   const t = useTranslations('BulkProducts');
   const [items, setItems] = useState<readonly BulkProductPreviewItem[]>();
   const [saved, setSaved] = useState<Saved>();
-  const [problem, setProblem] = useState<BulkProblem | 'unknownResult'>();
+  const [problem, setProblem] = useState<
+    BulkProblem | 'unknownResult' | 'notSaved' | 'restNotSaved'
+  >();
   const [busy, setBusy] = useState(false);
 
   const preview = async (form: FormData): Promise<ChangeMistake | undefined> => {
@@ -61,13 +72,24 @@ export function BulkChange({ selection, categories, onClose }: BulkChangeProps) 
     const edits = undone ? undoOf(shown, saved?.results ?? []) : editsOf(shown);
     setBusy(true);
     setProblem(undefined);
-    const results = await answerOr(
-      () => saveBulk(edits),
-      () => null,
-    );
+    const results: BulkProductResult[] = [];
+    let ended: 'notSaved' | null | undefined;
+    for (const request of requestsOf(edits)) {
+      const answer = await answerOr(
+        () => saveBulk(request),
+        () => null,
+      );
+      if (answer === null || answer === 'notSaved') {
+        ended = answer;
+        break;
+      }
+      results.push(...answer);
+    }
     setBusy(false);
-    if (results === null) setProblem('unknownResult');
-    else setSaved({ items: shown, results, undone });
+    if (ended === null) setProblem('unknownResult');
+    else if (ended !== undefined) setProblem(results.length > 0 ? 'restNotSaved' : 'notSaved');
+    // Also when a later part failed: what was saved can still be taken back.
+    if (results.length > 0) setSaved({ items: shown, results, undone });
   };
 
   const said = problem !== undefined && (

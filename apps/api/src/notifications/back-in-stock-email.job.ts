@@ -29,12 +29,18 @@ export class BackInStockEmailJob implements JobHandler<EventEnvelope<Payload>> {
     const storefront = this.emails.storefrontUrl;
     if (storefront === undefined) return;
     const { requestId } = data.payload;
+    const dedupKey = `${data.eventId}.back_in_stock`;
+    // Before the stock is looked at: sold out since, the request would wait for a second email.
+    if (await this.emails.isSettled(dedupKey)) {
+      await this.requests.forget(requestId);
+      return;
+    }
     const notice = await this.requests.noticeFor(requestId);
     if (notice === undefined) return;
     const { email, locale, productSlug, variantId } = notice;
     // Sent, sent before, or refused for good; anything else throws and is tried again.
     await this.emails.sendOnce({
-      dedupKey: `${data.eventId}.back_in_stock`,
+      dedupKey,
       template: 'back_in_stock',
       locale,
       to: email,
