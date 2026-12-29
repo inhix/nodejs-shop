@@ -1,6 +1,7 @@
 import { slugSchema } from '@shop/contracts';
 import { z } from 'zod';
 
+import { routing } from '../i18n/routing';
 import { LEGAL_PAGES } from '../legal/legal-text';
 
 /**
@@ -36,21 +37,28 @@ export type VisitReport = z.infer<typeof visitReportSchema>;
 const SINGLE_PAGES: ReadonlySet<string> = new Set([
   '/',
   '/catalog',
+  '/sale',
   '/cart',
   '/checkout',
   '/login',
   '/register',
   '/reset-password',
   '/verify-email',
+  '/stop-notifications',
   ...LEGAL_PAGES.map((page) => `/${page}`),
 ]);
+
+/** `/en` or `/ru`; the default language has no part of its own in an address. */
+const LANGUAGE = new RegExp(
+  `^(/(?:${routing.locales.filter((locale) => locale !== routing.defaultLocale).join('|')})(?=/|$))?(.*)$`,
+);
 
 /**
  * The page as it is counted, with its language: `/en/product/linen`, but `/orders` for every order
  * and `/account` for all of the account. `undefined` for an address the shop has no page for.
  */
 export function countedPage(path: string): string | undefined {
-  const [, language = '', rest = ''] = /^(\/en(?=\/|$))?(.*)$/.exec(path) ?? [];
+  const [, language = '', rest = ''] = LANGUAGE.exec(path) ?? [];
   const page = rest === '' && language !== '' ? '/' : rest;
   const counted = withoutPersonalParts(page);
   if (counted === undefined) return undefined;

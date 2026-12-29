@@ -49,17 +49,17 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const name = await shopName(locale);
   const { STOREFRONT_URL: shopUrl } = getConfig();
   const { logo } = shopPictures();
-  const [categories, newest, popular, contactLinks, { text, printing }, seller] = await Promise.all(
-    [
+  const [categories, newest, popular, contactLinks, { text, printing, language }, seller] =
+    await Promise.all([
       getPublicCategories(locale),
       getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
       getPopularFabrics(locale),
       getContactLinks(),
       homePage(locale),
       sellerDetails(locale),
-    ],
-  );
+    ]);
   const listed = categories.ok ? homeCategories(categories.data) : [];
+  const textLang = language === locale ? undefined : language;
   const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
@@ -72,7 +72,7 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
         )}
       />
       <JsonLd data={websiteData(name, shopUrl)} />
-      <HomeHero newest={hero} text={text} printing={printing} />
+      <HomeHero newest={hero} text={text} lang={textLang} printing={printing} />
       {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">
           <h2 id="home-categories" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
@@ -101,7 +101,7 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
           </ul>
         </section>
       )}
-      {printing && <PrintSoon text={text.print} />}
+      {printing && <PrintSoon text={text.print} lang={textLang} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { searchDescriptionFrom } from '@shop/contracts';
+import { DEFAULT_LOCALE, searchDescriptionFrom } from '@shop/contracts';
 import { cn } from '@shop/ui';
 import { plainRichText, RichText } from '@shop/ui/rich-text';
 import { hasLocale } from 'next-intl';
@@ -135,7 +135,10 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
         </div>
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-2">
-            <h1 className="text-[2.25rem] leading-tight font-semibold max-md:text-[1.75rem]">
+            <h1
+              lang={product.languages.includes(locale) ? undefined : DEFAULT_LOCALE}
+              className="text-[2.25rem] leading-tight font-semibold max-md:text-[1.75rem]"
+            >
               {product.name}
             </h1>
             {facts !== null && (
@@ -157,11 +160,13 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
             {t('description.title')}
           </h2>
           <ExpandableText>
-            <RichText
-              text={product.description}
-              heading={3}
-              imagesUrl={getConfig().ASSETS_BASE_URL}
-            />
+            <div lang={product.descriptionLanguage ?? undefined}>
+              <RichText
+                text={product.description}
+                heading={3}
+                imagesUrl={getConfig().ASSETS_BASE_URL}
+              />
+            </div>
           </ExpandableText>
         </section>
       )}

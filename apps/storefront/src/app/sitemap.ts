@@ -7,7 +7,7 @@ import type { MetadataRoute } from 'next';
 import { getConfig } from '../config';
 import { getKeptApiClient } from '../kept-api-client';
 import { shownLanguages } from '../languages/shown-languages';
-import { editedPageLanguages } from '../legal/edited-page';
+import { pageLanguages } from '../legal/edited-page';
 import { sitemapEntries } from '../seo/sitemap-entries';
 
 // Built on request from the API's kept answers: the build has no API (#338, decision 6).
@@ -29,7 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     loadCategories(),
     loadProducts(),
     shownLanguages(),
-    editedPageLanguages(),
+    pageLanguages(),
   ]);
   return sitemapEntries(STOREFRONT_URL, categories, products, languages, pages);
 }

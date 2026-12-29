@@ -545,7 +545,7 @@ describe('storefront catalog (real Postgres)', () => {
     const { id, slug } = await newCategory('Льон', 'Linen', null);
     await admin('PATCH', `/admin/categories/${id}`, {
       version: 1,
-      description: { uk: 'Льон дихає.' },
+      description: { uk: 'Льон дихає.', ru: 'Лён дышит.' },
       ...texts,
     });
     const product = await newProduct(id, [100]);
@@ -569,11 +569,21 @@ describe('storefront catalog (real Postgres)', () => {
     const en = { seoTitle: null, seoDescription: 'Cut from 0.5 m.' };
     // Which languages their names are in, whatever the language asked for (#729).
     expect(await read('uk')).toMatchObject({
-      category: { ...uk, description: 'Льон дихає.', languages: ['uk', 'en'] },
+      category: {
+        ...uk,
+        description: 'Льон дихає.',
+        descriptionLanguage: 'uk',
+        languages: ['uk', 'en'],
+      },
       product: { ...uk, languages: ['uk'] },
     });
     expect(await read('en')).toMatchObject({
-      category: { ...en, description: 'Льон дихає.', languages: ['uk', 'en'] },
+      category: {
+        ...en,
+        description: 'Льон дихає.',
+        descriptionLanguage: 'uk',
+        languages: ['uk', 'en'],
+      },
       product: { ...en, languages: ['uk'] },
     });
 
@@ -583,6 +593,10 @@ describe('storefront catalog (real Postgres)', () => {
     });
     const russian = await read('ru');
     expect(russian.product).toMatchObject({ name: 'Лён', languages: ['uk', 'ru'] });
+    expect(russian.category).toMatchObject({
+      description: 'Лён дышит.',
+      descriptionLanguage: 'ru',
+    });
     const lists = await Promise.all(
       [`products?category=${slug}&locale=ru`, 'categories?locale=ru'].map((path) =>
         app.inject({ method: 'GET', url: `/store/${path}` }),

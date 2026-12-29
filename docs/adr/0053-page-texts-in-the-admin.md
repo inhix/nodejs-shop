@@ -52,3 +52,11 @@ admin marks it as outdated, until somebody changes it or confirms that it still 
   for six pages.
 - **Hiding an outdated translation:** customers would never read old terms, but a corrected comma would
   switch a page to Ukrainian.
+
+## Amendments
+
+- 2026-12-29 (#765): the storefront shows its start texts the way it shows a saved page (`RichText`), so
+  the first save changes nothing that customers see. The shop's own files may only have what that shows:
+  a table, a quote or an image stops the start, as HTML does. A page without a translation is marked as
+  Ukrainian and search engines are not offered it, whether it was saved or comes from a file. The seller's
+  details are filled in in a page's title too; the front page takes none.

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  DEFAULT_LOCALE,
   compositionPartSchema,
   DENSITY_RANGE_BOUNDS,
   DENSITY_RANGES,
@@ -72,6 +73,15 @@ import { matchingCategories, searchTerms } from './search.js';
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
   return text[locale] ?? text.uk;
+}
+
+/** A description and the language it is in, for screen readers and search engines. */
+function descriptionFields(description: LocalizedText | null, locale: Locale) {
+  if (description === null) return { description: null, descriptionLanguage: null };
+  return {
+    description: resolveText(description, locale),
+    descriptionLanguage: description[locale] === undefined ? DEFAULT_LOCALE : locale,
+  };
 }
 
 /** The languages a product or a category has a name in: what its page is translated into. */
@@ -669,7 +679,7 @@ export class StoreCatalogService {
     return {
       ...row,
       name: resolveText(row.name, locale),
-      description: row.description === null ? null : resolveText(row.description, locale),
+      ...descriptionFields(row.description, locale),
       ...searchFields(row, locale),
       languages: languagesOf(row.name),
     };
@@ -746,7 +756,7 @@ export class StoreCatalogService {
       id: row.id,
       slug: row.slug,
       name: resolveText(row.name, locale),
-      description: row.description === null ? null : resolveText(row.description, locale),
+      ...descriptionFields(row.description, locale),
       ...searchFields(row, locale),
       languages: languagesOf(row.name),
       category,

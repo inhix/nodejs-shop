@@ -61,6 +61,13 @@ test('an administrator edits a page, then brings its first text back (#734)', as
   // The form starts anew, in Ukrainian.
   await expect(title).toHaveValue('Повернення прикладу');
   await shows('Повернення прикладу');
+
+  // Looking at another version keeps what is typed.
+  await title.fill('Ще один заголовок');
+  await page.getByRole('link', { name: 'Переглянути' }).first().click();
+  await expect(page).toHaveURL(/version=\d+/);
+  await expect(page.getByRole('link', { name: 'Згорнути' })).toBeVisible();
+  await expect(title).toHaveValue('Ще один заголовок');
   await context.close();
 });
 

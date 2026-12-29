@@ -8,6 +8,7 @@ const product: ProductDetail = {
   slug: 'hoodie',
   name: 'Худі',
   description: 'Тепле худі',
+  descriptionLanguage: 'uk',
   seoTitle: null,
   seoDescription: null,
   languages: ['uk'],

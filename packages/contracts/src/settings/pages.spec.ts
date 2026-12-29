@@ -19,6 +19,12 @@ describe('a page of the footer (#734)', () => {
     }
   });
 
+  it('takes a known detail in the title too, and no other', () => {
+    const text = 'Текст';
+    expect(save({ title: 'Договір {{sellerName}}', text }).success).toBe(true);
+    expect(save({ title: 'Договір {{sellerFax}}', text }).success).toBe(false);
+  });
+
   it('takes no images', () => {
     const text = '![Карта](texts/01890f3e-0000-7000-8000-000000000000-800x600.webp)';
     expect(pageTextProblem(text)).toBe('image');

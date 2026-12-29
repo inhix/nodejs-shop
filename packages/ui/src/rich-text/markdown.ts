@@ -80,9 +80,12 @@ export type RichBlock =
       readonly items: readonly (readonly RichBlock[])[];
     };
 
+/** `{{shopUrl}}/catalog`: the shop's own address is filled in (ADR 0053). */
+const SHOP_URL = /^(?:\{\{|%7B%7B)shopUrl(?:\}\}|%7D%7D)(?:[/?#]|$)/;
+
 /** A page of the shop, a website, a mail or a phone link: never `javascript:` or `data:`. */
 export function isSafeHref(href: string): boolean {
-  return /^(?:https?:\/\/|mailto:|tel:|\/(?![/\\])|#)/i.test(href);
+  return /^(?:https?:\/\/|mailto:|tel:|\/(?![/\\])|#)/i.test(href) || SHOP_URL.test(href);
 }
 
 function inline(tokens: readonly Token[]): RichInline[] {

@@ -17,7 +17,7 @@ export function sitemapEntries(
   categories: readonly Pick<StoreCategory, 'slug' | 'languages'>[],
   products: readonly Pick<ProductSummary, 'slug' | 'languages'>[],
   shown: readonly Locale[],
-  /** The languages of the pages an administrator edited, by address (#734). */
+  /** The languages of the front page and the footer's pages, by address (#734). */
   pages: ReadonlyMap<string, readonly Locale[]> = new Map(),
 ): MetadataRoute.Sitemap {
   const entries = (path: `/${string}`, translated: readonly Locale[] = shown) => {

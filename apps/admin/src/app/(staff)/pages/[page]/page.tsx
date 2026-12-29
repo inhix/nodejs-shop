@@ -93,6 +93,7 @@ export default async function EditPagePage({ params, searchParams }: Props) {
             page={page}
             versions={versions.data.items}
             open={open?.ok === true ? open.data : undefined}
+            restored={typeof restored === 'string' ? restored : undefined}
           />
         </div>
       ) : (

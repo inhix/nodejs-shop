@@ -3367,6 +3367,7 @@ export interface components {
             name: string;
             sortOrder: number;
             description: string | null;
+            descriptionLanguage: components["schemas"]["Locale"] | null;
             seoTitle: string | null;
             seoDescription: string | null;
             languages: components["schemas"]["Locale"][];
@@ -3470,6 +3471,7 @@ export interface components {
             slug: components["schemas"]["Slug"];
             name: string;
             description: string | null;
+            descriptionLanguage: components["schemas"]["Locale"] | null;
             seoTitle: string | null;
             seoDescription: string | null;
             languages: components["schemas"]["Locale"][];
