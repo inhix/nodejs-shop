@@ -6,12 +6,15 @@ import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from '../app.module.js';
 import { AdminCategoriesService } from '../catalog/admin-categories.service.js';
+import { AdminImagesService } from '../catalog/admin-images.service.js';
 import { AdminProductsService } from '../catalog/admin-products.service.js';
 import { shopDay } from '../catalog/sale-price.js';
 import { parseConfig } from '../config/config.js';
 import { describeError } from '../logging/error-serializer.js';
-import { productCount, USAGE } from './seed-shop.js';
-import { fillShop, ShopNotEmptyError } from './test-shop/fill-shop.js';
+import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { seedOptions, USAGE } from './seed-shop.js';
+import { fillShop, SeedRefusedError } from './test-shop/fill-shop.js';
 import { makeShop } from './test-shop/make-shop.js';
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
@@ -21,8 +24,8 @@ const fail = (line: string) => {
 };
 
 async function main(): Promise<void> {
-  const count = productCount(process.argv.slice(2));
-  if (count === null) {
+  const options = seedOptions(process.argv.slice(2));
+  if (options === null) {
     fail(USAGE);
     return;
   }
@@ -32,8 +35,11 @@ async function main(): Promise<void> {
     return;
   }
   const config = parseConfig(process.env);
+  const { products: count, photos } = options;
   const { hostname, pathname } = new URL(config.DATABASE_URL);
-  out(`Filling the database "${pathname.slice(1)}" on ${hostname}: ${String(count)} products.`);
+  out(
+    `Filling the database "${pathname.slice(1)}" on ${hostname}: ${String(count)} products${photos ? ` with photos in "${config.S3_BUCKET}"` : ''}.`,
+  );
   const app = await NestFactory.createApplicationContext(
     AppModule.forRoot(config),
     // Nest types these options as a class, so a plain object literal trips this rule.
@@ -47,6 +53,12 @@ async function main(): Promise<void> {
       {
         categories: app.get(AdminCategoriesService, { strict: false }),
         products: app.get(AdminProductsService, { strict: false }),
+        ...(photos && {
+          photos: {
+            images: app.get(AdminImagesService, { strict: false }),
+            storage: app.get<ObjectStorage>(OBJECT_STORAGE, { strict: false }),
+          },
+        }),
       },
       (done) => {
         if (done % 100 === 0 || done === count) out(`${String(done)} of ${String(count)}`);
@@ -60,5 +72,5 @@ async function main(): Promise<void> {
 
 await main().catch((error: unknown) => {
   // A failed query's own error would print the values it was sent.
-  fail(error instanceof ShopNotEmptyError ? error.message : `Failed: ${describeError(error)}`);
+  fail(error instanceof SeedRefusedError ? error.message : `Failed: ${describeError(error)}`);
 });

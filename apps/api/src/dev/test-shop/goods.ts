@@ -1,17 +1,20 @@
 import type { CompositionPart } from '@shop/contracts';
 
+import type { GoodsArt } from './draw.js';
 import { t } from './words.js';
 import type { Texts } from './words.js';
 
 /** Goods sold by the piece. */
 export interface GoodsKind {
   readonly category: string;
+  readonly art: GoodsArt;
   /** Before the model's name: "Вафельний рушник «Роса»". */
   readonly name: Texts;
   readonly composition: readonly CompositionPart[] | null;
   /** Sizes with their lowest price, in hryvnias; the highest is a third more. */
   readonly sizes: readonly (readonly [size: string, price: number])[];
-  readonly coloured: boolean;
+  /** Whether it comes in colours; otherwise the one it is drawn in. */
+  readonly coloured: true | `#${string}`;
   readonly about: Texts;
   readonly care: Texts | null;
 }
@@ -26,6 +29,7 @@ const COTTON: readonly CompositionPart[] = [{ fibre: 'cotton', percent: 100 }];
 export const GOODS: readonly GoodsKind[] = [
   {
     category: 'postilna-bilyzna',
+    art: 'bed-linen',
     name: t('Постільна білизна із сатину', 'Sateen bed linen', 'Постельное бельё из сатина'),
     composition: COTTON,
     sizes: [
@@ -44,6 +48,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'postilna-bilyzna',
+    art: 'bed-linen',
     name: t('Постільна білизна з бязі', 'Calico bed linen', 'Постельное бельё из бязи'),
     composition: COTTON,
     sizes: [
@@ -61,6 +66,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'rushnyky',
+    art: 'towel',
     name: t('Махровий рушник', 'Terry towel', 'Махровое полотенце'),
     composition: COTTON,
     sizes: [
@@ -78,6 +84,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'rushnyky',
+    art: 'towel',
     name: t('Вафельний рушник', 'Waffle towel', 'Вафельное полотенце'),
     composition: COTTON,
     sizes: [
@@ -94,6 +101,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'skatertyny',
+    art: 'tablecloth',
     name: t('Лляна скатертина', 'Linen tablecloth', 'Льняная скатерть'),
     composition: [{ fibre: 'linen', percent: 100 }],
     sizes: [
@@ -111,6 +119,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'skatertyny',
+    art: 'tablecloth',
     name: t('Набір серветок', 'Set of napkins', 'Набор салфеток'),
     composition: [
       { fibre: 'cotton', percent: 60 },
@@ -130,6 +139,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'pledy',
+    art: 'blanket',
     name: t('Вовняний плед', 'Wool blanket', 'Шерстяной плед'),
     composition: [
       { fibre: 'wool', percent: 80 },
@@ -153,6 +163,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'pledy',
+    art: 'blanket',
     name: t('В’язаний плед', 'Knitted throw', 'Вязаный плед'),
     composition: COTTON,
     sizes: [
@@ -169,6 +180,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'gudzyky',
+    art: 'buttons',
     name: t('Дерев’яні ґудзики', 'Wooden buttons', 'Деревянные пуговицы'),
     composition: null,
     sizes: [
@@ -176,7 +188,7 @@ export const GOODS: readonly GoodsKind[] = [
       ['20 мм, 10 шт.', 85],
       ['30 мм, 5 шт.', 90],
     ],
-    coloured: false,
+    coloured: '#b98a5a',
     about: t(
       'Ґудзики з бука, вкриті лаком на водній основі. Малюнок деревини на кожному свій.',
       'Beech buttons with a water-based varnish. The grain of the wood is different on each.',
@@ -186,13 +198,14 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'gudzyky',
+    art: 'buttons',
     name: t('Перламутрові ґудзики', 'Mother-of-pearl buttons', 'Перламутровые пуговицы'),
     composition: null,
     sizes: [
       ['10 мм, 10 шт.', 120],
       ['12 мм, 10 шт.', 140],
     ],
-    coloured: false,
+    coloured: '#e6dfe3',
     about: t(
       'Тонкі ґудзики з натурального перламутру для сорочок і блуз. На світлі переливаються рожевим і зеленим.',
       'Thin buttons of natural mother-of-pearl for shirts and blouses. They shimmer pink and green in the light.',
@@ -202,6 +215,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'blyskavky',
+    art: 'zip',
     name: t('Потайна блискавка', 'Invisible zip', 'Потайная молния'),
     composition: null,
     sizes: [
@@ -219,6 +233,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'blyskavky',
+    art: 'zip',
     name: t('Металева блискавка', 'Metal zip', 'Металлическая молния'),
     composition: null,
     sizes: [
@@ -236,6 +251,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'tasma-merezhyvo',
+    art: 'ribbon',
     name: t('Бавовняне мереживо', 'Cotton lace', 'Хлопковое кружево'),
     composition: COTTON,
     sizes: [
@@ -252,6 +268,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'tasma-merezhyvo',
+    art: 'ribbon',
     name: t('Репсова стрічка', 'Grosgrain ribbon', 'Репсовая лента'),
     composition: [{ fibre: 'polyester', percent: 100 }],
     sizes: [
@@ -269,6 +286,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'nytky',
+    art: 'thread',
     name: t('Швейні нитки', 'Sewing thread', 'Швейные нитки'),
     composition: [{ fibre: 'polyester', percent: 100 }],
     sizes: [
@@ -285,6 +303,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'nytky',
+    art: 'thread',
     name: t('Муліне для вишивання', 'Embroidery floss', 'Мулине для вышивания'),
     composition: COTTON,
     sizes: [
@@ -301,13 +320,14 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'instrumenty',
+    art: 'scissors',
     name: t('Кравецькі ножиці', 'Tailor’s scissors', 'Портновские ножницы'),
     composition: null,
     sizes: [
       ['21 см', 480],
       ['25 см', 620],
     ],
-    coloured: false,
+    coloured: '#26282b',
     about: t(
       'Ножиці з вигнутими ручками: лезо йде по столу й не піднімає тканину. Ріжте ними лише тканину, і вони довго не затупляться.',
       'Scissors with bent handles: the blade runs along the table and does not lift the fabric. Use them for fabric only and they stay sharp.',
@@ -317,6 +337,7 @@ export const GOODS: readonly GoodsKind[] = [
   },
   {
     category: 'instrumenty',
+    art: 'needles',
     name: t('Голки для машинки', 'Machine needles', 'Иглы для машинки'),
     composition: null,
     sizes: [
@@ -324,7 +345,7 @@ export const GOODS: readonly GoodsKind[] = [
       ['№ 80, 5 шт.', 85],
       ['№ 90, 5 шт.', 90],
     ],
-    coloured: false,
+    coloured: '#4668b8',
     about: t(
       'Голки для побутових машинок. Тонкі беріть для батисту й шовку, товсті — для джинсу; міняйте голку після кожного великого виробу.',
       'Needles for home machines. Take the thin ones for batiste and silk and the thick ones for denim; change the needle after every large project.',
