@@ -79,6 +79,49 @@ test('a product without a Russian name is shown in Ukrainian, and not offered to
   await expect(russian).toHaveAttribute('href', new RegExp(`/ru/product/${hat}$`));
 });
 
+test('lists mark the names that have no Russian translation as Ukrainian (#773)', async ({
+  page,
+}) => {
+  const { fabric } = stack().products;
+  const main = page.getByRole('main');
+  // Soft, so that one place without it does not hide the others.
+  const marked = expect.configure({ soft: true });
+
+  await page.goto('/ru/catalog?q=кеди');
+  await marked(main.getByRole('heading', { name: 'Кеди', exact: true })).toHaveAttribute(
+    'lang',
+    'uk',
+  );
+  await page.goto('/ru/catalog?q=зимняя');
+  const translated = main.getByRole('heading', { name: 'Шапка зимняя' });
+  await expect(translated).toBeVisible();
+  await expect(translated).not.toHaveAttribute('lang');
+  await page.goto('/en/catalog?q=hat');
+  const english = main.getByRole('heading', { name: 'Hat', exact: true });
+  await expect(english).toBeVisible();
+  await expect(english).not.toHaveAttribute('lang');
+
+  await page.goto(`/ru/product/${fabric}`);
+  const similar = page.getByRole('region', { name: 'Похожие ткани' });
+  await marked(similar.getByRole('heading', { level: 3 }).first()).toHaveAttribute('lang', 'uk');
+
+  await page.goto('/ru');
+  const newest = page
+    .getByRole('region', { name: 'Новинки' })
+    .getByRole('link', { name: /від|от/ });
+  await marked(newest.getByText(/^(Тканина|Батист) \d+$/).first()).toHaveAttribute('lang', 'uk');
+
+  const search = page.getByRole('combobox', { name: 'Поиск товаров' });
+  await hydrated(search);
+  const option = (name: string) => page.getByRole('option').getByText(name, { exact: true });
+  await search.fill('кед');
+  await marked(option('Кеди')).toHaveAttribute('lang', 'uk');
+  await search.fill('зимняя');
+  await expect(option('Шапка зимняя')).toBeVisible();
+  await expect(option('Шапка зимняя')).not.toHaveAttribute('lang');
+  await expect(page.getByRole('option').locator('[lang]')).toHaveCount(0);
+});
+
 test('the Russian pages have no Ukrainian of their own, and the legal ones say which text binds', async ({
   page,
 }) => {

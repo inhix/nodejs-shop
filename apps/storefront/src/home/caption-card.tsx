@@ -3,6 +3,7 @@ import { formatMoney, perMetre, Photo } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { nameLanguage } from '../catalog/name-language';
 import { Link } from '../i18n/navigation';
 
 /** About a sixth of the page on wide screens, 40% of a phone's width in its strip. */
@@ -30,7 +31,10 @@ export function CaptionCard({ product }: { product: ProductSummary }) {
         )}
       </span>
       <span className="flex flex-col gap-0.5 text-sm leading-snug">
-        <span className="font-semibold [overflow-wrap:anywhere] group-hover:underline">
+        <span
+          lang={nameLanguage(product, locale)}
+          className="font-semibold [overflow-wrap:anywhere] group-hover:underline"
+        >
           {product.name}
         </span>
         <span className="font-bold">
