@@ -28,6 +28,7 @@
     "analytics:setup": "node scripts/analytics-setup.mjs",
     "infra:down": "docker compose --profile analytics down",
     "infra:reset": "docker compose --profile analytics down --volumes",
+    "seed:shop": "pnpm --filter @shop/api seed:shop",
     "db:generate": "pnpm --filter @shop/api db:generate",
     "db:migrate": "pnpm --filter @shop/api db:migrate",
     "db:check": "pnpm --filter @shop/api db:check"

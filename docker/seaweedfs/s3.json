@@ -2,7 +2,7 @@
   "identities": [
     {
       "name": "anonymous",
-      "actions": ["Read:shop-media"]
+      "actions": ["Read:shop-media", "Read:shop-test-media"]
     }
   ]
 }
