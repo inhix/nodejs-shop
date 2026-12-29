@@ -5,6 +5,8 @@ import type { Editor } from '@tiptap/core';
 import { Image } from '@tiptap/extension-image';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 
+import { asWritten } from './written-text';
+
 /**
  * An image of a text in the editor (#636). `src` is the file's key, as the text stores it. It
  * stands between paragraphs, never in a list, and only a file uploaded here is taken: a copied one
@@ -53,7 +55,7 @@ export const TextDocument = Node.create({
   topNode: true,
   content: '(block | image)+',
   renderMarkdown: ({ content }, helpers) =>
-    content === undefined ? '' : helpers.renderChildren(content, '\n\n'),
+    content === undefined ? '' : helpers.renderChildren(asWritten(content), '\n\n'),
 });
 
 const markdown = richTextMarkdown();

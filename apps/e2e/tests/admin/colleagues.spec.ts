@@ -92,17 +92,24 @@ test('another form on the page does not hide that a colleague changed the catego
   const save = page.getByRole('button', { name: 'Зберегти', exact: true }).first();
   await hydrated(save);
   await page.getByLabel('Назва українською').fill('Мої стрічки');
+  const text = page.getByRole('textbox', { name: 'Текст про категорію українською' });
+  await text.click();
+  await page.keyboard.type('Пишіть на my_shop@shop.example');
 
   sql(
-    `UPDATE categories SET name = '{"uk":"Тасьма","en":"Braid"}', version = version + 1 WHERE id = '${id}';`,
+    `UPDATE categories SET name = '{"uk":"Тасьма","en":"Braid"}', description = '{"uk":"Текст колеги"}', version = version + 1 WHERE id = '${id}';`,
   );
   // Refused, and the page is loaded again: now it knows the colleague's version.
   await page.getByText('Видалити категорію', { exact: true }).click();
   await page.getByRole('button', { name: 'Так, видалити' }).click();
   await expect(page.getByText(/Категорію щойно змінив хтось інший/)).toBeVisible();
+  // What is being typed stays, though the page has the colleague's text now.
+  await expect(text).toHaveText('Пишіть на my_shop@shop.example');
 
   await save.click();
   await expect(page.getByText(/Зараз: «Тасьма»/)).toBeVisible();
+  await expect(page.getByText('Текст колеги')).toBeVisible();
+  await expect(text).toHaveText('Пишіть на my_shop@shop.example');
   expect(sql(`SELECT name->>'uk' FROM categories WHERE id = '${id}';`)).toBe('Тасьма');
   await context.close();
 });

@@ -80,11 +80,12 @@ export function RichTextField({
     },
   });
 
-  // What was saved, or typed before a refused save, comes back from the server.
-  const [shown, setShown] = useState(defaultValue);
-  if (shown !== defaultValue) {
-    setShown(defaultValue);
-    setValue(defaultValue);
+  // What was saved comes back from the server. A colleague's text can come too, when another form on
+  // the page loads it again: it must not take the place of what is being typed (#763).
+  const [given, setGiven] = useState(defaultValue);
+  if (given !== defaultValue) {
+    setGiven(defaultValue);
+    if (value === given) setValue(defaultValue);
   }
 
   useEffect(() => {

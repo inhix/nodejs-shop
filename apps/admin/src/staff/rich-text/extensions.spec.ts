@@ -67,6 +67,79 @@ describe('the editor of category and product texts (#636)', () => {
     expect(manager.parse(manager.serialize(document))).toEqual(document);
   });
 
+  describe('addresses', () => {
+    const linksOf = (markdown: string) =>
+      parseRichText(markdown).flatMap((block) =>
+        block.type === 'paragraph' ? block.children.filter(({ type }) => type === 'link') : [],
+      );
+
+    it.each([
+      ['my_shop@shop.example', 'mailto:my_shop@shop.example'],
+      ['_my_shop_@shop.example', 'mailto:_my_shop_@shop.example'],
+      ['help@shop.example', 'mailto:help@shop.example'],
+      ['www.shop.example/my_shop', 'http://www.shop.example/my_shop'],
+      ['https://social.example/my_shop', 'https://social.example/my_shop'],
+      ['https://social.example/~my*shop*', 'https://social.example/~my*shop'],
+      ['https://shop.example/?a=1&b=2', 'https://shop.example/?a=1&b=2'],
+      ['https://shop.example/a_(b)', 'https://shop.example/a_(b)'],
+    ])('keeps a typed %s, and links to it', (address, href) => {
+      const text = `Пишіть *на* ${address}, або_так.`;
+      const markdown = manager.serialize({ type: 'doc', content: [paragraph(text)] });
+      expect(plainRichText(markdown)).toBe(text);
+      expect(linksOf(markdown)).toMatchObject([{ href }]);
+      expect(linksOf(reopened(markdown))).toEqual(linksOf(markdown));
+    });
+
+    it('keeps one in a heading, a list and bold text', () => {
+      const text = 'my_shop@shop.example';
+      const bold = { type: 'text', text, marks: [{ type: 'bold' }] };
+      const item = { type: 'listItem', content: [paragraph(text)] };
+      const content = [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] },
+        { type: 'bulletList', content: [item] },
+        { type: 'paragraph', content: [bold] },
+      ];
+      const markdown = manager.serialize({ type: 'doc', content });
+      expect(plainRichText(markdown)).toBe(`${text}\n${text}\n${text}`);
+      expect(JSON.stringify(parseRichText(markdown)).split(`"mailto:${text}"`)).toHaveLength(4);
+    });
+
+    it('leaves a link with a text of its own alone', () => {
+      const text = '[my\\_shop@shop.example](/contacts)';
+      expect(reopened(text)).toBe(text);
+    });
+  });
+
+  it.each([
+    [['Склад:', 'льон'], 0, '**Склад**:льон'],
+    [['а', '«льон»', 'б'], 1, 'а«**льон**»б'],
+    [['а', '!', 'б'], 1, 'а!б'],
+    [['Склад:', ' льон'], 0, '**Склад:** льон'],
+    [['Льон!', ', далі'], 0, '**Льон!**, далі'],
+  ])('shows no stars where bold ends in the middle of a word: %j', (texts, at, markdown) => {
+    const content = texts.map((text, index) => ({
+      type: 'text',
+      text,
+      ...(index === at && { marks: [{ type: 'bold' }] }),
+    }));
+    const written = manager.serialize({
+      type: 'doc',
+      content: [{ type: 'paragraph', content }],
+    });
+    expect(written).toBe(markdown);
+    expect(plainRichText(written)).toBe(texts.join(''));
+  });
+
+  it('shows no stars around italic digits right after a digit', () => {
+    const italic = { type: 'text', text: '10', marks: [{ type: 'italic' }] };
+    const content = [{ type: 'text', text: '5' }, italic, { type: 'text', text: ' см' }];
+    const written = manager.serialize({
+      type: 'doc',
+      content: [{ type: 'paragraph', content }],
+    });
+    expect(plainRichText(written)).toBe('510 см');
+  });
+
   describe('images', () => {
     const key = 'texts/019b5e6a-1111-7222-8333-444455556666-1200x800.jpg';
     const other = key.replace('6666-', '7777-');
