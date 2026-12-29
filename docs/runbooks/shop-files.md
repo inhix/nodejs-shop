@@ -16,7 +16,8 @@ shop-files/
 
 An administrator can also edit the legal texts, and the shop's phone, email and opening hours, in the admin
 (ADR 0053). A page saved there counts instead of its file, so a file changed later does not show. The name,
-tax number and address in `SELLER_*` always count.
+tax number and address in `SELLER_*` always count. A language without a page is marked as Ukrainian, and
+search engines are not offered it.
 
 Each picture is optional. Without `legal/` the general texts of this repository are
 shown. With it, all five files are needed in `uk/` and in every other folder that is there; a language
@@ -27,7 +28,9 @@ without a folder shows your Ukrainian texts. A `README.md` for your own notes ma
 1. Copy `apps/storefront/content/legal/` as a start, and replace the text with the lawyer's.
 2. Save each file as UTF-8 text with the ending `.md`, not as a Word document.
 3. The first line is the page's title: `# Публічна оферта`. Sections start with `## `, list items with
-   `- ` or `1. `, and `**two stars**` make text bold. HTML is refused.
+   `- ` or `1. `, and `**two stars**` make text bold. A line break in
+   the file is one on the page, so do not wrap lines. HTML, tables, quotes and images are refused: the shop
+   would show the signs they are written with.
 4. Write the seller's details as placeholders, so a new phone number is changed in one place:
    `{{sellerName}}`, `{{sellerTaxId}}`, `{{sellerAddress}}`, `{{sellerPhone}}`, `{{sellerEmail}}`,
    `{{sellerHours}}` and `{{shopUrl}}`. No spaces inside the brackets.

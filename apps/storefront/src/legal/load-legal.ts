@@ -2,10 +2,12 @@ import 'server-only';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { DEFAULT_LOCALE } from '@shop/contracts';
+import { DEFAULT_LOCALE, LOCALES } from '@shop/contracts';
 import type { Locale } from '@shop/contracts';
 
 import { shopFiles } from '../shop-files/shop-files';
+import { analyticsOn } from '../analytics/umami';
+import { forAnalytics, titleAndText } from './legal-text';
 import type { LegalPage } from './legal-text';
 
 /**
@@ -28,9 +30,30 @@ export function startLegalText(page: LegalPage, locale: Locale): Promise<string 
   return text;
 }
 
-/** The text a visitor of this language gets: the Ukrainian one where there is no translation. */
-export async function loadLegalText(page: LegalPage, locale: Locale): Promise<string> {
-  const text = (await startLegalText(page, locale)) ?? (await startLegalText(page, DEFAULT_LOCALE));
-  if (text === undefined) throw new Error(`No Ukrainian text of ${page}`);
-  return text;
+/** A page nobody has edited, as the API gives an edited one. */
+export interface StartPage {
+  /** Ukrainian where there is no translation. */
+  readonly language: Locale;
+  /** The languages it has a text in. */
+  readonly languages: readonly Locale[];
+  readonly text: { readonly title: string; readonly text: string };
+}
+
+/** What a visitor of this language gets. */
+export async function loadLegalText(page: LegalPage, locale: Locale): Promise<StartPage> {
+  const texts = await Promise.all(
+    LOCALES.map(async (language) => ({ language, source: await startLegalText(page, language) })),
+  );
+  const there = texts.flatMap(({ language, source }) =>
+    source === undefined ? [] : [{ language, source }],
+  );
+  const shown =
+    there.find(({ language }) => language === locale) ??
+    there.find(({ language }) => language === DEFAULT_LOCALE);
+  if (shown === undefined) throw new Error(`No Ukrainian text of ${page}`);
+  return {
+    language: shown.language,
+    languages: there.map(({ language }) => language),
+    text: titleAndText(forAnalytics(shown.source, analyticsOn())),
+  };
 }

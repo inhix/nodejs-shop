@@ -13,13 +13,22 @@ interface PageHistoryProps {
   versions: PageVersionList['items'];
   /** The version the address asks for, open. */
   open: PageVersionDetail | undefined;
+  /** The version just brought back, kept in the links: without it the form would start anew. */
+  restored: string | undefined;
 }
 
 /** Every saved version, to read and to bring back (#734). */
-export function PageHistory({ page, versions, open }: PageHistoryProps) {
+export function PageHistory({ page, versions, open, restored }: PageHistoryProps) {
   const t = useTranslations('Pages.history');
   const time = useOrderTime();
   const [current] = versions;
+  const hrefOf = (version?: number) => {
+    const query = new URLSearchParams({
+      ...(restored !== undefined && { restored }),
+      ...(version !== undefined && { version: String(version) }),
+    }).toString();
+    return `/pages/${page}${query === '' ? '' : `?${query}`}`;
+  };
   return (
     <section aria-labelledby="history" className="flex max-w-3xl flex-col gap-3">
       <h2 id="history" className="text-lg font-semibold">
@@ -41,9 +50,7 @@ export function PageHistory({ page, versions, open }: PageHistoryProps) {
                   <span className="text-sm text-muted-foreground">{t('current')}</span>
                 ) : (
                   <Link
-                    href={
-                      open?.version === version ? `/pages/${page}` : `?version=${String(version)}`
-                    }
+                    href={open?.version === version ? hrefOf() : hrefOf(version)}
                     scroll={false}
                     className="text-sm underline underline-offset-4"
                   >

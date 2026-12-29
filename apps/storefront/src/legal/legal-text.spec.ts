@@ -8,10 +8,10 @@ import en from '../../messages/en.json';
 import uk from '../../messages/uk.json';
 import { organizationData } from '../seo/structured-data';
 import {
+  filledInTitle,
   forAnalytics,
   LEGAL_PAGES,
   legalTextProblem,
-  renderLegalText,
   titleAndText,
   unknownPlaceholders,
 } from './legal-text';
@@ -36,37 +36,13 @@ describe('titleAndText (#734)', () => {
   });
 });
 
-describe('renderLegalText', () => {
-  it('renders the Markdown and fills in the seller, escaped', () => {
-    const html = renderLegalText(
-      '# Оферта\n\nПродавець: **{{sellerName}}**, {{shopUrl}}',
-      { sellerName: 'ФОП <script>alert(1)</script> & Co', shopUrl: SHOP },
-      '[буде додано]',
+describe('filledInTitle', () => {
+  it('fills in the seller, says what is missing, and leaves an unknown name', () => {
+    const seller = { sellerName: 'ФОП Приклад & Ко', shopUrl: SHOP };
+    const title = 'Договір {{sellerName}} {{sellerPhone}} {{sellerFax}}';
+    expect(filledInTitle(title, seller, '[буде додано]')).toBe(
+      'Договір ФОП Приклад & Ко [буде додано] {{sellerFax}}',
     );
-    expect(html).toContain('<h1>Оферта</h1>');
-    expect(html).toContain(
-      '<strong>ФОП &lt;script&gt;alert(1)&lt;/script&gt; &amp; Co</strong>, https://shop.example.com',
-    );
-    expect(html).not.toContain('<script>');
-  });
-
-  it('cannot be reformatted by a value: Markdown in it stays text', () => {
-    const html = renderLegalText(
-      '{{sellerAddress}}',
-      { sellerAddress: '**вул.** _Тестова_', shopUrl: SHOP },
-      '-',
-    );
-    expect(html).toContain('**вул.** _Тестова_');
-  });
-
-  it('marks a detail that is not set, and leaves an unknown placeholder as written', () => {
-    const html = renderLegalText(
-      '{{sellerPhone}} {{sellerFax}}',
-      { shopUrl: SHOP },
-      '[буде додано]',
-    );
-    expect(html).toContain('<mark>[буде додано]</mark>');
-    expect(html).toContain('{{sellerFax}}');
   });
 });
 

@@ -12,6 +12,8 @@ export interface HomePageTexts {
   readonly text: HomeText;
   /** Whether the part about printing is shown. */
   readonly printing: boolean;
+  /** The language of `text`, where it is not the visitor's: Ukrainian, without a translation. */
+  readonly language?: Locale;
   /** The languages it is written in; every one before it is edited. */
   readonly languages?: readonly Locale[];
 }

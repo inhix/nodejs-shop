@@ -44,9 +44,9 @@ Besides the points marked "phase 8" below:
 
 | Point | Result | Why |
 |---|---|---|
-| V1.2.1 | Met | React escapes page text; every value in an email goes through `escapeHtml` (`apps/api/src/notifications/templates/format.ts`); seller details are escaped after the Markdown (`apps/storefront/src/legal/legal-text.ts`, `renderLegalText`) |
+| V1.2.1 | Met | React escapes page text; every value in an email goes through `escapeHtml` (`apps/api/src/notifications/templates/format.ts`); legal texts and the seller's details in them are React elements too (`packages/ui/src/rich-text/rich-text.tsx`) |
 | V1.2.2 | Met | Links the API returns are http(s) only (`packages/contracts/src/common/text.ts`, `payments/payments.ts`); queries use `URLSearchParams`; `next` is checked (`packages/next-session/src/next-path.ts`); the helper's links only lead to admin pages (`apps/admin/src/assistant/answer-blocks.ts`) |
-| V1.2.3 | Met | JSON-LD escapes `<`, `>`, `&` (`apps/storefront/src/product/product-json-ld.ts`); the only other raw HTML is our own legal Markdown (`legal/legal-page.tsx`) |
+| V1.2.3 | Met | JSON-LD escapes `<`, `>`, `&` (`apps/storefront/src/product/product-json-ld.ts`); there is no other raw HTML |
 | V1.2.4 | Met | Drizzle bound parameters throughout; every `sql.raw` holds constants (`catalog/store-catalog.service.ts`, `database/columns.ts`, `shipping/directory-sync.job.ts`); `LIKE` and `tsquery` input is escaped (`catalog/search.ts`) |
 | V1.2.5 | Met | No `child_process` in `apps/*/src` or `packages/*/src`; only local developer scripts use it |
 | V1.3.1 | Does not apply | No rich-text editor and no HTML input; descriptions are shown as text (`apps/storefront/src/product/expandable-text.tsx`) |

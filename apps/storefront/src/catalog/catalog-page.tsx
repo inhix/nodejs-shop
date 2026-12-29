@@ -263,11 +263,13 @@ export async function CatalogPage({
           {typeof detail?.description === 'string' && (
             <div className="mt-6">
               <ExpandableText>
-                <RichText
-                  text={detail.description}
-                  heading={2}
-                  imagesUrl={getConfig().ASSETS_BASE_URL}
-                />
+                <div lang={detail.descriptionLanguage ?? undefined}>
+                  <RichText
+                    text={detail.description}
+                    heading={2}
+                    imagesUrl={getConfig().ASSETS_BASE_URL}
+                  />
+                </div>
               </ExpandableText>
             </div>
           )}

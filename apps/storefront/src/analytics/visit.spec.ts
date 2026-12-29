@@ -1,5 +1,9 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
+import { routing } from '../i18n/routing';
 import { countedPage, referringSite, visitReportSchema } from './visit';
 
 describe('countedPage (#676)', () => {
@@ -10,6 +14,9 @@ describe('countedPage (#676)', () => {
     ['/catalog/lon', '/catalog/lon'],
     ['/en/product/linen-blue', '/en/product/linen-blue'],
     ['/en/privacy', '/en/privacy'],
+    ['/ru', '/ru'],
+    ['/ru/product/lon', '/ru/product/lon'],
+    ['/ru/sale', '/ru/sale'],
   ])('keeps the page %s', (path, page) => {
     expect(countedPage(path)).toBe(page);
   });
@@ -23,11 +30,32 @@ describe('countedPage (#676)', () => {
     expect(countedPage(path)).toBe(page);
   });
 
+  it('counts every page the shop has, in every language', () => {
+    const app = join(import.meta.dirname, '../app/[locale]');
+    const pages = readdirSync(app, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('page.tsx') && !file.includes('[...rest]'))
+      .map((file) =>
+        `/${file}`
+          .replace(/\/page\.tsx$/, '')
+          .replace(/\/\([^)]+\)/g, '')
+          .replace(/\[\w+\]/g, 'lon'),
+      );
+    expect(pages.length).toBeGreaterThan(20);
+    for (const locale of routing.locales) {
+      const prefix = locale === routing.defaultLocale ? '' : `/${locale}`;
+      for (const page of pages) {
+        const path = `${prefix}${page}` || '/';
+        expect(countedPage(path), path).toBeDefined();
+      }
+    }
+  });
+
   it.each([
     '',
     'catalog',
     '/nothing',
     '/english',
+    '/uk/catalog',
     '/accounts',
     '/orders/',
     '/product/olena@example.com',

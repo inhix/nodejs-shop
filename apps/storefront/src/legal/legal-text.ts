@@ -42,18 +42,8 @@ export function forAnalytics(source: string, counted: boolean): string {
 
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
 
-// Our own texts from the repository: no raw HTML in them is expected, but none is needed
-// either, so marked's output is used as it is and only the seller's details are escaped.
+/** Finds what a text would not show: more than `RichText` reads. */
 const markdown = new Marked({ gfm: true, async: false });
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 const FIELDS: ReadonlySet<string> = new Set<PagePlaceholder>(PAGE_PLACEHOLDERS);
 
@@ -81,24 +71,35 @@ export function legalTextProblem(written: string): string | undefined {
     return `{{#analytics}} and {{/analytics}} each need a line of their own, near "${left}"`;
   }
   if (left !== undefined) return `a placeholder is written as {{sellerName}}, not "${left}"`;
-  const html: string[] = [];
-  void markdown.walkTokens(markdown.lexer(source), (token) => {
-    if (token.type === 'html') html.push(token.raw.trim());
-  });
-  return html[0] === undefined ? undefined : `contains HTML, "${html[0].slice(0, 40)}"`;
+  return unshown(source);
 }
 
-/**
- * A legal text as HTML (#340). The Markdown is rendered first and the seller's details are put
- * in afterwards, escaped, so a value can neither change the formatting nor add markup. A detail
- * that is not set shows `missing` (e.g. "[буде додано]"), marked so it stands out; an unknown
- * placeholder stays as written (the texts' test refuses those).
- */
-export function renderLegalText(source: string, seller: SellerDetails, missing: string): string {
-  const html = markdown.parse(source) as string;
-  return html.replace(PLACEHOLDER, (whole, name: string) => {
-    if (!FIELDS.has(name)) return whole;
-    const value = seller[name as keyof SellerDetails];
-    return value === undefined ? `<mark>${escapeHtml(missing)}</mark>` : escapeHtml(value);
+/** Kinds of Markdown the shop shows as the signs they are written with (ADR 0044). */
+const NOT_SHOWN: Readonly<Record<string, string>> = {
+  html: 'HTML',
+  table: 'a table',
+  blockquote: 'a quote',
+  hr: 'a dividing line',
+  code: 'a line with four spaces or more before it, or code',
+  codespan: 'code',
+  del: 'struck out text',
+  def: 'a link written in two places',
+  image: 'an image',
+};
+
+function unshown(source: string): string | undefined {
+  const problems: string[] = [];
+  void markdown.walkTokens(markdown.lexer(source), ({ type, raw }) => {
+    const underlined = type === 'heading' && !/^ {0,3}#/.test(raw);
+    const kind = underlined ? 'a heading with a line under it' : NOT_SHOWN[type];
+    if (kind !== undefined) problems.push(`contains ${kind}, "${raw.trim().slice(0, 40)}"`);
   });
+  return problems[0];
+}
+
+/** A page's title with the seller's details in it. */
+export function filledInTitle(title: string, seller: SellerDetails, missing: string): string {
+  return title.replace(PLACEHOLDER, (whole, name: string) =>
+    FIELDS.has(name) ? (seller[name as keyof SellerDetails] ?? missing) : whole,
+  );
 }

@@ -61,11 +61,15 @@ const searchFields = {
  */
 export const translatedInto = { languages: z.array(localeSchema) };
 
+/** The language a description is in: Ukrainian where it has no translation, `null` without one. */
+const descriptionIn = { descriptionLanguage: localeSchema.nullable() };
+
 /** A category page: what the lists of categories leave out. */
 export const categoryDetailSchema = categorySchema
   .extend({
     /** Shown under its products: paragraphs, no markup. */
     description: z.string().nullable(),
+    ...descriptionIn,
     ...searchFields,
     ...translatedInto,
   })
@@ -168,6 +172,7 @@ export const productDetailSchema = z
     slug: slugSchema,
     name: z.string(),
     description: z.string().nullable(),
+    ...descriptionIn,
     ...searchFields,
     ...translatedInto,
     category: categorySchema,

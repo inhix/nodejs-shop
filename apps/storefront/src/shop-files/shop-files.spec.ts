@@ -182,8 +182,10 @@ describe('the legal texts of the shop’s folder (#666)', () => {
     vi.stubEnv('SHOP_FILES_DIR', folder);
     vi.resetModules();
     const { loadLegalText } = await import('../legal/load-legal');
-    expect(await loadLegalText('offer', 'ru')).toBe(await loadLegalText('offer', 'uk'));
-    expect(await loadLegalText('offer', 'uk')).toMatch(/прикладу/);
+    const ukrainian = await loadLegalText('offer', 'uk');
+    expect(ukrainian).toMatchObject({ language: 'uk', languages: ['uk'] });
+    expect(ukrainian.text.title).toBe('Договір прикладу');
+    expect(await loadLegalText('offer', 'ru')).toEqual(ukrainian);
     vi.unstubAllEnvs();
   });
 
@@ -208,6 +210,12 @@ describe('the legal texts of the shop’s folder (#666)', () => {
     ['a placeholder left open', '# Т\n{{sellerName}', 'a placeholder is written as'],
     ['a placeholder of other letters', '# Т\n{{продавець}}', 'a placeholder is written as'],
     ['HTML', '# Т\n\nТекст <b>жирний</b>', 'contains HTML, "<b>"'],
+    ['a table', '# Т\n\n| а | б |\n|---|---|\n| 1 | 2 |', 'contains a table, "| а | б |'],
+    ['a quote', '# Т\n\n> Цитата', 'contains a quote'],
+    ['a line across', '# Т\n\nа\n\n---\n\nб', 'contains a dividing line'],
+    ['another kind of heading', '# Т\n\nРозділ\n---', 'contains a heading with a line under it'],
+    ['an image', '# Т\n\n![а](https://shop.example/a.png)', 'contains an image'],
+    ['struck out text in a list', '# Т\n\n- ~~а~~', 'contains struck out text'],
     ['no heading', 'Договір', 'must start with a heading'],
     ['an empty file', '', 'must start with a heading'],
   ])('are refused with %s', (_, text, problem) => {

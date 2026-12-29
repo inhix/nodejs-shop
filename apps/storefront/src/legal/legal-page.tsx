@@ -5,12 +5,11 @@ import { RichText } from '@shop/ui/rich-text';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
-import { analyticsOn } from '../analytics/umami';
 import { siteLocale } from '../i18n/site-locale';
 import { publicPageMetadata } from '../seo/site-metadata';
 import { getEditedPage } from './edited-page';
 import { loadLegalText } from './load-legal';
-import { forAnalytics, renderLegalText } from './legal-text';
+import { filledInTitle } from './legal-text';
 import type { LegalPage as Page } from './legal-text';
 import { sellerDetails } from './seller';
 
@@ -21,20 +20,22 @@ export function legalLocale(locale: string): Locale {
 /** A legal page's title and addresses (#340). */
 export async function legalMetadata(page: Page, locale: Locale): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: 'Legal' });
-  const loaded = await getEditedPage(page, locale);
-  const edited = loaded.ok ? loaded.data.page : null;
+  const [loaded, seller] = await Promise.all([getEditedPage(page, locale), sellerDetails(locale)]);
+  // Without the API nobody knows what the page has: nothing is taken from search engines for that.
+  const shown = loaded.ok ? (loaded.data.page ?? (await loadLegalText(page, locale))) : undefined;
+  const edited = loaded.ok && loaded.data.page !== null;
   return {
-    title: edited?.text.title ?? t(`titles.${page}`),
+    title:
+      edited && shown !== undefined
+        ? filledInTitle(shown.text.title, seller, t('missing'))
+        : t(`titles.${page}`),
     ...(await publicPageMetadata(
       `/${page}`,
       locale,
-      edited === null ? {} : { languages: edited.languages },
+      shown === undefined ? {} : { languages: shown.languages },
     )),
   };
 }
-
-const TEXT_CLASS =
-  'legal-text flex flex-col gap-3 [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-[2.75rem] [&_h1]:leading-tight max-md:[&_h1]:text-[2rem] [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:ml-6 [&_ol]:list-decimal [&_ul]:list-disc';
 
 /**
  * A legal or info page (#340) with the seller's details filled in: as an administrator saved it
@@ -56,37 +57,23 @@ export async function LegalPage({ page, locale }: { page: Page; locale: Locale }
       </div>
     );
   }
-  const edited = loaded.data.page;
-  if (edited !== null) {
-    const { language, text } = edited;
-    return (
-      <article className="flex max-w-3xl flex-col gap-4">
-        {language !== DEFAULT_LOCALE && <Prevails text={t('ukrainianPrevails')} />}
-        <div lang={language} className="flex flex-col gap-3">
-          <h1 className="text-[2.75rem] leading-tight font-semibold wrap-anywhere max-md:text-[2rem]">
-            {text.title}
-          </h1>
-          <RichText
-            text={text.text}
-            heading={2}
-            // These pages have no images (ADR 0053).
-            imagesUrl=""
-            details={{ values: { ...seller }, missing: t('missing') }}
-            className="[&_h2]:text-xl [&_h3]:text-lg"
-          />
-        </div>
-      </article>
-    );
-  }
-  const text = forAnalytics(await loadLegalText(page, locale), analyticsOn());
+  const { language, text } = loaded.data.page ?? (await loadLegalText(page, locale));
   return (
     <article className="flex max-w-3xl flex-col gap-4">
-      {locale !== DEFAULT_LOCALE && <Prevails text={t('ukrainianPrevails')} />}
-      <div
-        className={TEXT_CLASS}
-        // Our own Markdown, rendered on the server; the seller's details in it are escaped.
-        dangerouslySetInnerHTML={{ __html: renderLegalText(text, seller, t('missing')) }}
-      />
+      {language !== DEFAULT_LOCALE && <Prevails text={t('ukrainianPrevails')} />}
+      <div lang={language} className="flex flex-col gap-3">
+        <h1 className="text-[2.75rem] leading-tight font-semibold wrap-anywhere max-md:text-[2rem]">
+          {filledInTitle(text.title, seller, t('missing'))}
+        </h1>
+        <RichText
+          text={text.text}
+          heading={2}
+          // These pages have no images (ADR 0053).
+          imagesUrl=""
+          details={{ values: { ...seller }, missing: t('missing') }}
+          className="[&_h2]:text-xl [&_h3]:text-lg"
+        />
+      </div>
     </article>
   );
 }

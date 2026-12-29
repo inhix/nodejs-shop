@@ -23694,6 +23694,16 @@
               "null"
             ]
           },
+          "descriptionLanguage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "seoTitle": {
             "type": [
               "string",
@@ -23720,6 +23730,7 @@
           "name",
           "sortOrder",
           "description",
+          "descriptionLanguage",
           "seoTitle",
           "seoDescription",
           "languages"
@@ -24209,6 +24220,16 @@
               "null"
             ]
           },
+          "descriptionLanguage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "seoTitle": {
             "type": [
               "string",
@@ -24269,6 +24290,7 @@
           "slug",
           "name",
           "description",
+          "descriptionLanguage",
           "seoTitle",
           "seoDescription",
           "languages",

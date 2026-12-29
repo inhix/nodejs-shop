@@ -112,3 +112,19 @@ test('the legal pages show the shop’s own texts with the seller’s details (#
     await expect(page.getByRole('main')).toContainText('ФОП Приклад & Ко');
   }
 });
+
+test('a page without a translation says it is Ukrainian, not that it is translated (#765)', async ({
+  page,
+}) => {
+  const notice = (words: RegExp) => page.getByRole('main').getByText(words);
+  await page.goto(`${STOREFRONT}/en/delivery-payment`);
+  await expect(notice(/Ukrainian version/)).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+
+  await page.goto(`${STOREFRONT}/ru/delivery-payment`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Доставка прикладу');
+  await expect(page.locator('main [lang="uk"] h1')).toBeVisible();
+  await expect(notice(/украинская версия/)).toHaveCount(0);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await expect(page.locator('link[hreflang="ru"]')).toHaveCount(0);
+});

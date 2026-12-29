@@ -61,4 +61,16 @@ describe('the fields of a page (#734)', () => {
       textEn: { problem: 'required' },
     });
   });
+
+  it('say that the front page takes no details of the seller', () => {
+    const typed = { titleUk: 'Телефон {{sellerPhone}}', introUk: 'Вступ' };
+    const { error } = saveHomePageRequestSchema.safeParse({
+      version: 1,
+      printing: true,
+      texts: textsFrom('home', typed),
+    });
+    const refused = refusedFields('home', error?.issues ?? [], typed);
+    expect(refused).toMatchObject({ titleUk: { problem: 'braces' } });
+    expect(refused).not.toHaveProperty('introUk');
+  });
 });

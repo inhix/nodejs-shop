@@ -7,6 +7,7 @@ import { cache } from 'react';
 
 import { getEditedHome } from '../home/home-text';
 import { getKeptApiClient } from '../kept-api-client';
+import { loadLegalText } from './load-legal';
 
 /**
  * A page of the footer as an administrator saved it (#734); `page: null` while its start text
@@ -21,13 +22,15 @@ export const getEditedPage = cache(
     ),
 );
 
-/** The languages of the edited pages, by address: search engines get no page twice in Ukrainian. */
-export async function editedPageLanguages(): Promise<ReadonlyMap<string, readonly Locale[]>> {
+/** The languages of the front page and the footer's pages, by address: search engines get no page twice in Ukrainian. */
+export async function pageLanguages(): Promise<ReadonlyMap<string, readonly Locale[]>> {
   const [home, ...pages] = await Promise.all([
     getEditedHome('uk').then((home) => ['/', home?.languages] as const),
     ...TEXT_PAGES.map(async (page) => {
       const loaded = await getEditedPage(page, 'uk');
-      return [`/${page}`, loaded.ok ? loaded.data.page?.languages : undefined] as const;
+      if (!loaded.ok) return [`/${page}`, undefined] as const;
+      const { languages } = loaded.data.page ?? (await loadLegalText(page, 'uk'));
+      return [`/${page}`, languages] as const;
     }),
   ]);
   return new Map(

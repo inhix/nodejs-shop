@@ -34,16 +34,23 @@ export type PagePlaceholder = (typeof PAGE_PLACEHOLDERS)[number];
 
 const PLACEHOLDER = new RegExp(`\\{\\{(?:${PAGE_PLACEHOLDERS.join('|')})\\}\\}`, 'g');
 
+/** Whether customers would see the braces of a placeholder. */
+export function hasBraces(text: string): boolean {
+  return /\{\{|\}\}/.test(text);
+}
+
 /** Why a page's text cannot be saved: customers would see the braces, or a missing photo. */
 export function pageTextProblem(text: string): 'image' | 'placeholder' | undefined {
   if (textImages(text).length > 0) return 'image';
-  return /\{\{|\}\}/.test(text.replace(PLACEHOLDER, '')) ? 'placeholder' : undefined;
+  return hasBraces(text.replace(PLACEHOLDER, '')) ? 'placeholder' : undefined;
 }
 
 type LineSchema = (max: number) => z.ZodType<string, string>;
 
 const stored: LineSchema = () => z.string();
-const typed: LineSchema = lineTextSchema;
+/** The front page fills in no details of the seller: customers would see the braces. */
+const typed: LineSchema = (max) =>
+  lineTextSchema(max).refine((text) => !hasBraces(text), 'No details of the seller here.');
 
 function homeText(line: LineSchema) {
   const fact = z.strictObject({
@@ -80,7 +87,10 @@ export const pageTextSchema = z
 
 const pageTextInputSchema = z
   .strictObject({
-    title: lineTextSchema(120),
+    title: lineTextSchema(120).refine(
+      (title) => pageTextProblem(title) !== 'placeholder',
+      'No such detail of the seller.',
+    ),
     text: longTextSchema(30_000)
       .refine((text) => pageTextProblem(text) !== 'image', 'No images on these pages.')
       .refine((text) => pageTextProblem(text) !== 'placeholder', 'No such detail of the seller.'),

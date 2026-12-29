@@ -138,6 +138,8 @@ describe('parseRichText (#636)', () => {
 
 it('allows links to pages, mail and phones only', () => {
   for (const href of [
+    '{{shopUrl}}/catalog',
+    '%7B%7BshopUrl%7D%7D/catalog',
     '/catalog/lon',
     'https://shop.example',
     'mailto:a@shop.example',
@@ -147,6 +149,8 @@ it('allows links to pages, mail and phones only', () => {
     expect(isSafeHref(href), href).toBe(true);
   }
   for (const href of [
+    '{{shopUrl}}.elsewhere.example',
+    '{{sellerEmail}}',
     'javascript:alert(1)',
     'data:text/html,x',
     '//other.example',
