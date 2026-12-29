@@ -102,13 +102,32 @@ test('a sold-out product is easy to see in lists, and read out after its name (#
   await expect(band).toHaveCount(0);
 
   await page.goto('/');
+  // "Новинки" starts with what can be bought (#779).
   const newest = page.getByRole('region', { name: 'Новинки' });
-  await expect(newest.getByRole('link', { name: /^Тканина 24.*Немає в наявності$/ })).toBeVisible();
+  await expect(newest.getByRole('link', { name: /^Сатин 24/ })).toBeVisible();
+  await expect(newest.getByText('Немає в наявності')).toHaveCount(0);
   // The strip scrolls sideways on a phone; the page itself must not.
   const tooWide = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(tooWide).toBe(0);
+});
+
+test('what is sold out comes after everything in stock (#779)', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one width is enough for the order');
+  for (const sort of ['newest', 'price_asc', 'price_desc']) {
+    await page.goto(`/catalog/tkanyny?sort=${sort}`);
+    const cards = page
+      .getByRole('main')
+      .getByRole('listitem')
+      .filter({ has: page.locator('h2') });
+    await expect(cards).toHaveCount(24);
+    const soldOut = (await cards.allTextContents()).map((text) =>
+      text.includes('Немає в наявності'),
+    );
+    // Тканина 01, four popular ones and the six newest can be bought.
+    expect(soldOut).toEqual([...Array<boolean>(11).fill(false), ...Array<boolean>(13).fill(true)]);
+  }
 });
 
 test('"Показати ще" adds the next page and moves the focus to it', async ({ page }, testInfo) => {

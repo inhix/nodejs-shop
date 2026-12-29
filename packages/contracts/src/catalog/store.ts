@@ -153,7 +153,10 @@ function checkPriceRange(
 export const storeProductListQuerySchema = paginationQuerySchema
   .extend({
     ...storeProductFilterFields,
-    /** Default: `relevance` with `q`, otherwise `newest`. */
+    /**
+     * Default: `relevance` with `q`, otherwise `newest`. All but `relevance` list what is sold out
+     * last (#779).
+     */
     sort: storeProductSortSchema.optional(),
   })
   .superRefine(checkPriceRange);

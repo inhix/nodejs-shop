@@ -59,7 +59,7 @@ exported service, which may take the caller's transaction, or reacts to its even
   never rounds it, and the API remains the judge of what fits (#374). A product may have typed details (composition,
   width and density for fabric, pattern, care) and each variant one or two colour families with a
   shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
-  returns the total, `GET /store/facets` counts each option with every filter but its own group's.
+  returns the total, with what is sold out last unless sorted by relevance (#779), `GET /store/facets` counts each option with every filter but its own group's.
   `GET /store/suggestions` answers the search panel while a customer types (#395): up to 3 categories
   and 4 products by the same search, through the storefront's `/api/suggestions`.
   Popular searches (ADR 0035) are counted per day and text, never by customer; a daily job deletes

@@ -29,6 +29,12 @@ VALUES ((now() AT TIME ZONE 'UTC')::date, 'uk', 'шапка', 9),
  */
 const POPULAR_FABRICS: Readonly<Record<number, number>> = { 3: 4, 4: 9, 5: 3, 6: 7 };
 
+/**
+ * The newest fabrics are in stock: "Новинки" shows what can be bought first (#779), and the popular
+ * ones stay out of it. Called "Сатин", so "Тканина" still finds one in stock among the sold out.
+ */
+const NEWEST_IN_STOCK = 6;
+
 /** The one product on sale (#752): 500 ₴ per metre, now 400 ₴. Its number, sold out like most. */
 const FABRIC_ON_SALE = 12;
 const SALE = {
@@ -189,8 +195,8 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     { colorFamilies: ['black'], swatchHex: '#1f1f1f' },
   ];
   // A full page of fabric, so the whole catalog has a second page for "Показати ще" (#359): at
-  // 500 ₴ and, but for the first and the popular ones, with no stock they stay out of the tests that filter by price or
-  // stock. The first has 50 m, for buying by length (#374).
+  // 500 ₴ and mostly with no stock, they stay out of the tests that filter by price or stock. The
+  // first has 50 m, for buying by length (#374).
   const fabric = await call<{ id: string }>('POST', '/admin/categories', {
     name: { uk: 'Тканини', en: 'Fabric' },
     slug: 'tkanyny',
@@ -206,9 +212,10 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   for (let index = 1; index <= CATALOG_PAGE_SIZE; index += 1) {
     const number = String(index).padStart(2, '0');
     const popular = POPULAR_FABRICS[index] !== undefined;
+    const newest = index > CATALOG_PAGE_SIZE - NEWEST_IN_STOCK;
     const created = await product(
-      `${popular ? 'Батист' : 'Тканина'} ${number}`,
-      `${popular ? 'Batiste' : 'Fabric'} ${number}`,
+      `${popular ? 'Батист' : newest ? 'Сатин' : 'Тканина'} ${number}`,
+      `${popular ? 'Batiste' : newest ? 'Satin' : 'Fabric'} ${number}`,
       // Fabric sold by length (ADR 0032): 500 ₴ per metre, stored per 10 cm.
       [
         {
@@ -242,7 +249,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       index === 1 ? { amount: 2_500, currency: 'UAH' } : null,
     );
     firstFabric ??= created;
-    if (popular) {
+    if (popular || newest) {
       await call('PUT', `/admin/variants/${created.variants[0]?.id ?? ''}/stock`, {
         available: 500,
         version: 1,

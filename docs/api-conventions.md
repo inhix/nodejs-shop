@@ -286,6 +286,11 @@ together or not at all (#67).
 - Keyset pagination: the cursor is the last row's sort keys, encoded with `encodeCursor()`
   and read back with `decodeCursor(cursor, schema)`, which answers 400 at `/cursor` when it
   is invalid. Cursors are not signed; a changed cursor only selects a different page.
+- `GET /store/products` lists what is in stock first and what is sold out last, each part in the
+  chosen sort (#779), and its cursor says in which part the page ended. Each part is a query of its
+  own: one query sorted by stock was six times slower on 20,000 products. Only `relevance` keeps
+  the best match first, sold out or not. A product that sells out between two pages comes again in
+  the second part, so a client that adds pages to a list leaves out what it already shows.
 - One exception, a picker rather than a list: `GET /store/delivery/cities` answers `{ items }`
   with `limit` (1–20, default 10) and no cursor, ordered by how many pickup points a city has
   (#243). A customer types more letters instead of asking for page 2.
