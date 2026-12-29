@@ -325,6 +325,25 @@ describe('admin products and variants (real Postgres)', () => {
       expect(adminProductListSchema.parse(active.json()).items).toEqual([]);
     });
 
+    it('finds the products without a name in a language (#775)', async () => {
+      const listCategory = await newCategory();
+      const named = async (translations: object) => {
+        const name = { uk: unique('Льон'), ...translations };
+        return (await created({ categoryId: listCategory, name })).id;
+      };
+      const none = await named({});
+      const english = await named({ en: 'Linen' });
+      const both = await named({ en: 'Linen', ru: 'Лён' });
+      const found = async (query: string) =>
+        adminProductListSchema
+          .parse((await call('GET', `/admin/products?categoryId=${listCategory}${query}`)).json())
+          .items.map((item) => item.id);
+      expect(await found('')).toEqual([both, english, none]);
+      expect(await found('&untranslated=ru')).toEqual([english, none]);
+      expect(await found('&untranslated=en')).toEqual([none]);
+      expect((await call('GET', '/admin/products?untranslated=uk')).statusCode).toBe(400);
+    });
+
     it('finds the products of every category below, but not of deleted ones (#454)', async () => {
       const top = await newCategory();
       const child = async (parentId: string) =>

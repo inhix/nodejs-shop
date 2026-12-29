@@ -1,6 +1,6 @@
 'use client';
 
-import type { AdminProductSummary } from '@shop/contracts';
+import type { AdminProductSummary, Locale } from '@shop/contracts';
 import { Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -14,6 +14,8 @@ import { ProductTable } from './product-table';
 interface BulkProductsProps {
   products: readonly AdminProductSummary[];
   categories: readonly CategoryOption[];
+  /** Whose missing names the list shows. */
+  languages: readonly Locale[];
   /** What the list was narrowed to, for choosing all that it finds. */
   filter: Extract<BulkSelection, { filter: unknown }>['filter'];
   /** Whether the list goes on beyond this page. */
@@ -32,7 +34,7 @@ type Chosen = ReadonlySet<string> | 'all';
  * that the result and its undo are not lost.
  */
 export function BulkProducts(props: BulkProductsProps) {
-  const { products, categories, filter, more, filters, pages, empty } = props;
+  const { products, categories, languages, filter, more, filters, pages, empty } = props;
   const t = useTranslations('BulkProducts');
   const [chosen, setChosen] = useState<Chosen>(new Set());
   const [changing, setChanging] = useState(false);
@@ -107,6 +109,7 @@ export function BulkProducts(props: BulkProductsProps) {
           <ProductTable
             products={products}
             categories={categories}
+            languages={languages}
             choice={({ id, name }) => (
               <input
                 type="checkbox"

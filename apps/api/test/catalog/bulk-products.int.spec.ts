@@ -352,6 +352,14 @@ describe('bulk editing of products (real Postgres)', () => {
     expect(
       await preview({ filter: { q: bare.variants[0]?.sku, status: 'archived' } }, change),
     ).toEqual([]);
+    // So is the one by a missing name (#775): a translated product is left alone.
+    await call('PATCH', `/admin/products/${bare.id}`, {
+      version: (await product(bare.id)).version,
+      name: { ...bare.name, ru: 'Без фото' },
+    });
+    const untranslated = { categoryId: category, untranslated: 'ru' };
+    const left = await preview({ filter: untranslated }, change);
+    expect(left.map(({ productId }) => productId)).toEqual([already.id, ready.id]);
   });
 
   it('moves products to a category, unless it was deleted', async () => {

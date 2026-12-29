@@ -6,6 +6,7 @@ import {
   localizedTextInputSchema,
   localizedTextSchema,
   slugSchema,
+  TRANSLATION_LOCALES,
 } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { httpUrlSchema } from '../common/text.js';
@@ -208,13 +209,15 @@ export const adminProductSummarySchema = z
 export type AdminProductSummary = z.infer<typeof adminProductSummarySchema>;
 
 /**
- * `GET /admin/products`: newest first; `q` matches the Ukrainian name or a SKU, `categoryId` a
- * category with every category below it (#454).
+ * `GET /admin/products`: newest first; `q` matches a name in any language or a SKU, `categoryId` a
+ * category with every category below it (#454), `untranslated` the products without a name in that
+ * language (#775).
  */
 export const adminProductListQuerySchema = paginationQuerySchema.extend({
   categoryId: uuidInputSchema.optional(),
   status: productStatusSchema.optional(),
   q: z.string().trim().min(1).max(100).optional(),
+  untranslated: z.enum(TRANSLATION_LOCALES).optional(),
 });
 
 export type AdminProductListQuery = z.infer<typeof adminProductListQuerySchema>;

@@ -110,6 +110,47 @@ test('staff change several products at once, look first, and take it back (#725)
   await context.close();
 });
 
+test('staff see and find the products without a Russian name (#775)', async ({
+  browser,
+  staff,
+}, testInfo) => {
+  const code = randomBytes(3).toString('hex');
+  const name = `Муслін ${code}`;
+  const context = await browser.newContext({ storageState: staff });
+  const page = await context.newPage();
+  await draft(page, name, '180');
+  const product = page.url();
+
+  // The table and the cards of a phone are both on the page.
+  const badge = (text: string) => page.getByText(text, { exact: true }).filter({ visible: true });
+  await page.goto(`/products?q=${code}`);
+  await expect(badge('Без перекладу: EN, RU')).toBeVisible();
+  const show = page.getByRole('button', { name: 'Показати', exact: true });
+  await hydrated(show);
+  await choose(page.getByLabel('Переклад'), 'Без російської назви');
+  await show.click();
+  await expect(page).toHaveURL(/untranslated=ru/);
+  const found = page.getByRole('link', { name }).filter({ visible: true });
+  await expect(found).toBeVisible();
+  await checkAccessibility(page, testInfo, 'products without a Russian name');
+
+  await page.goto(product);
+  const save = page.getByRole('button', { name: 'Зберегти', exact: true });
+  await hydrated(save);
+  await page
+    .getByRole('button', { name: /^Російська/ })
+    .first()
+    .click();
+  await page.getByLabel('Назва російською').first().fill(`Муслин ${code}`);
+  await save.click();
+  await expect(page.getByText('Збережено.').first()).toBeVisible();
+  await page.goto(`/products?q=${code}`);
+  await expect(badge('Без перекладу: EN')).toBeVisible();
+  await page.goto(`/products?q=${code}&untranslated=ru`);
+  await expect(page.getByText(/^Нічого не знайдено/)).toBeVisible();
+  await context.close();
+});
+
 async function draft(page: Page, name: string, price: string): Promise<void> {
   await page.goto('/products/new');
   const create = page.getByRole('button', { name: 'Створити чернетку' });
