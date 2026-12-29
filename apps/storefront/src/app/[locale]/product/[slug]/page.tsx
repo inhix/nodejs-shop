@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { DEFAULT_LOCALE, searchDescriptionFrom } from '@shop/contracts';
+import { searchDescriptionFrom } from '@shop/contracts';
 import { cn } from '@shop/ui';
 import { plainRichText, RichText } from '@shop/ui/rich-text';
 import { hasLocale } from 'next-intl';
@@ -20,6 +20,7 @@ import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
+import { nameLanguage } from '../../../../catalog/name-language';
 import { ProductCard } from '../../../../catalog/product-card';
 import { keyFacts, MAX_SIDE_SPECS, specRowCount } from '../../../../fabric/fabric-text';
 import { ProductSpecs } from '../../../../fabric/product-specs';
@@ -136,7 +137,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-2">
             <h1
-              lang={product.languages.includes(locale) ? undefined : DEFAULT_LOCALE}
+              lang={nameLanguage(product, locale)}
               className="text-[2.25rem] leading-tight font-semibold max-md:text-[1.75rem]"
             >
               {product.name}

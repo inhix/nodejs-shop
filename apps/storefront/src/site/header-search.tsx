@@ -10,6 +10,7 @@ import type { CSSProperties } from 'react';
 import { Suspense, useId, useRef, useState } from 'react';
 
 import { useCategoryTotal } from '../catalog/category-total';
+import { nameLanguage } from '../catalog/name-language';
 import { comboboxKey } from '@shop/ui';
 import { getPathname, usePathname, useRouter } from '../i18n/navigation';
 import { SmallImage } from '../images/small-image';
@@ -418,7 +419,9 @@ function ProductOption({ product }: { product: ProductSummary }) {
         className="size-10"
       />
       <span className="flex min-w-0 flex-col leading-snug">
-        <span className="[overflow-wrap:anywhere]">{product.name}</span>{' '}
+        <span lang={nameLanguage(product, locale)} className="[overflow-wrap:anywhere]">
+          {product.name}
+        </span>{' '}
         <span className={optionNote}>
           {t('priceFrom', { price })}
           {!product.inStock && ` · ${t('outOfStock')}`}
