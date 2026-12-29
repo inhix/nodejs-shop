@@ -1,4 +1,4 @@
-import { adminProductListSchema } from '@shop/contracts';
+import { adminProductListSchema, LOCALES, storeLanguagesSchema } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
 import type { Metadata } from 'next';
@@ -25,11 +25,12 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
   const params = await searchParams;
   const view = parseProductsView(params);
   const client = await getApiClient();
-  const [loaded, tree] = await Promise.all([
+  const [loaded, tree, shown] = await Promise.all([
     load(adminProductListSchema, () =>
       client.GET('/admin/products', { params: { query: toApiQuery(view) } }),
     ),
     loadCategories(),
+    load(storeLanguagesSchema, () => client.GET('/store/languages')),
   ]);
   // Everything else in the query is checked above, so a 400 is a page marker the API cannot read.
   const { cursor, ...firstPage } = view;
@@ -38,6 +39,7 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
   }
   // Without the categories the list still works, only without their names.
   const categories = tree.ok ? categoryOptions(tree.data.items) : [];
+  const languages = shown.ok ? shown.data.languages : LOCALES;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
@@ -66,7 +68,7 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
           <AlertDescription>{t('deleted')}</AlertDescription>
         </Alert>
       )}
-      <ProductResults view={view} loaded={loaded} categories={categories} />
+      <ProductResults view={view} loaded={loaded} categories={categories} languages={languages} />
     </div>
   );
 }

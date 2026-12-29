@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 
 import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
+import { TRANSLATIONS } from '../staff/languages';
 import { SelectField } from '../staff/select-field';
 import { isFiltered, productsHref } from './list-query';
 import type { ProductsView } from './list-query';
@@ -24,9 +25,9 @@ export function ProductFilters({ view, categories }: ProductFiltersProps) {
     <Form
       key={productsHref(view)}
       action="/products"
-      className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[2fr_1.5fr_1fr_auto]"
+      className="grid grid-cols-2 items-end gap-3 lg:grid-cols-3 xl:grid-cols-[2fr_1.5fr_1fr_1fr_auto]"
     >
-      <div className="col-span-2 lg:col-span-1">
+      <div className="col-span-2 lg:col-span-3 xl:col-span-1">
         <FormField
           name="q"
           type="search"
@@ -51,7 +52,21 @@ export function ProductFilters({ view, categories }: ProductFiltersProps) {
           ...PRODUCT_STATUSES.map((status) => ({ value: status, label: tStatus(status) })),
         ]}
       />
-      <div className="col-span-2 flex gap-2 lg:col-span-1">
+      <div className="col-span-2 lg:col-span-1">
+        <SelectField
+          name="untranslated"
+          label={t('translation')}
+          value={view.untranslated}
+          options={[
+            { value: '', label: t('anyTranslation') },
+            ...TRANSLATIONS.map((language) => ({
+              value: language,
+              label: t(`withoutName.${language}`),
+            })),
+          ]}
+        />
+      </div>
+      <div className="col-span-2 flex gap-2 lg:col-span-3 xl:col-span-1">
         <Button type="submit">{t('apply')}</Button>
         {isFiltered(view) && (
           <Link href="/products" className={buttonVariants({ variant: 'ghost' })}>

@@ -108,7 +108,12 @@ export const bulkProductPreviewRequestSchema = z
       }),
       z.strictObject({
         filter: z.strictObject(
-          adminProductListQuerySchema.pick({ categoryId: true, status: true, q: true }).shape,
+          adminProductListQuerySchema.pick({
+            categoryId: true,
+            status: true,
+            q: true,
+            untranslated: true,
+          }).shape,
         ),
       }),
     ]),

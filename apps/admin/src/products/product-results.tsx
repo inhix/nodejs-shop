@@ -1,4 +1,4 @@
-import type { AdminProductList } from '@shop/contracts';
+import type { AdminProductList, Locale } from '@shop/contracts';
 import type { Loaded } from '@shop/next-session/api-result';
 import { Alert, AlertDescription } from '@shop/ui';
 import { useTranslations } from 'next-intl';
@@ -14,10 +14,12 @@ interface ProductResultsProps {
   view: ProductsView;
   loaded: Loaded<AdminProductList>;
   categories: readonly CategoryOption[];
+  /** The languages customers can choose. */
+  languages: readonly Locale[];
 }
 
 /** The filters and the page of products with its paging, or why there is none. */
-export function ProductResults({ view, loaded, categories }: ProductResultsProps) {
+export function ProductResults({ view, loaded, categories, languages }: ProductResultsProps) {
   const t = useTranslations('Products');
   const { items, nextCursor } = loaded.ok ? loaded.data : { items: [], nextCursor: null };
   const { cursor, ...firstPage } = view;
@@ -29,6 +31,8 @@ export function ProductResults({ view, loaded, categories }: ProductResultsProps
       key={productsHref(view)}
       products={items}
       categories={categories}
+      // One staff look for as well, although customers cannot choose it yet.
+      languages={view.untranslated === undefined ? languages : [...languages, view.untranslated]}
       filter={{ ...rest, ...(category !== undefined && { categoryId: category }) }}
       more={cursor !== undefined || nextCursor !== null}
       filters={<ProductFilters view={view} categories={categories} />}
