@@ -1,5 +1,7 @@
 import type { ColorFamily, LocalizedText, Pattern } from '@shop/contracts';
 
+import type { DesignArt } from './draw.js';
+
 /** A text in all three languages. */
 export type Texts = Required<LocalizedText>;
 
@@ -40,6 +42,7 @@ export const COLOURS: readonly Colour[] = [
 
 export interface Design {
   readonly pattern: Pattern;
+  readonly art: DesignArt;
   /** After the fabric's name: "Сатин у вузьку смужку". */
   readonly name: Texts;
   /** For fabrics whose name is feminine in Ukrainian or in Russian; the same when left out. */
@@ -50,6 +53,7 @@ export interface Design {
 export const DESIGNS: readonly Design[] = [
   {
     pattern: 'plain',
+    art: 'plain',
     name: t('однотонний', 'in a plain colour', 'однотонный'),
     feminine: { uk: 'однотонна', ru: 'однотонная' },
     about: t(
@@ -60,6 +64,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'stripes',
+    art: 'narrow-stripes',
     name: t('у вузьку смужку', 'with narrow stripes', 'в узкую полоску'),
     about: t(
       'Смужка завширшки 3 мм іде вздовж тканини, тож виріб здається вищим.',
@@ -69,6 +74,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'stripes',
+    art: 'wide-stripes',
     name: t('у широку смужку', 'with wide stripes', 'в широкую полоску'),
     about: t(
       'Смуги по 2 см однакової ширини. Під час крою зручно рівняти деталі за ними.',
@@ -78,6 +84,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'check',
+    art: 'small-check',
     name: t('у дрібну клітинку', 'with a small check', 'в мелкую клетку'),
     about: t(
       'Клітинка 5 мм виглядає спокійно й не потребує точного підбору малюнка на швах.',
@@ -87,6 +94,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'check',
+    art: 'large-check',
     name: t('у велику клітинку', 'with a large check', 'в крупную клетку'),
     about: t(
       'Велика клітинка 8 × 8 см. Щоб малюнок збігся на швах, беріть на 20 см більше.',
@@ -96,6 +104,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'dots',
+    art: 'small-dots',
     name: t('у дрібний горошок', 'with small dots', 'в мелкий горошек'),
     about: t(
       'Горошок діаметром 3 мм рівномірно вкриває всю тканину.',
@@ -105,6 +114,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'dots',
+    art: 'large-dots',
     name: t('у великий горошок', 'with large dots', 'в крупный горошек'),
     about: t(
       'Горох діаметром 2 см помітний здалеку й личить простим фасонам.',
@@ -114,6 +124,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'floral',
+    art: 'wild-flowers',
     name: t('із польовими квітами', 'with wild flowers', 'с полевыми цветами'),
     about: t(
       'Ромашки, волошки й маки розкидані в різні боки, тому кроїти можна в будь-якому напрямку.',
@@ -123,6 +134,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'floral',
+    art: 'roses',
     name: t('із трояндами', 'with roses', 'с розами'),
     about: t(
       'Троянди до 6 см завбільшки зібрані в невеликі букети.',
@@ -132,6 +144,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'floral',
+    art: 'lavender',
     name: t('з лавандою', 'with lavender', 'с лавандой'),
     about: t(
       'Гілочки лаванди спрямовані в один бік: зважайте на це, коли розкладаєте викрійку.',
@@ -141,6 +154,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'floral',
+    art: 'eucalyptus',
     name: t('із гілочками евкаліпта', 'with eucalyptus branches', 'с веточками эвкалипта'),
     about: t(
       'Тонкі гілочки з округлим листям, намальовані аквареллю.',
@@ -150,6 +164,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'print',
+    art: 'geometric',
     name: t('із геометричним візерунком', 'with a geometric pattern', 'с геометрическим узором'),
     about: t(
       'Трикутники й ромби складаються в сітку, яка повторюється кожні 16 см.',
@@ -159,6 +174,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'print',
+    art: 'birds',
     name: t('із птахами', 'with birds', 'с птицами'),
     about: t(
       'Ластівки в польоті, кожна близько 4 см.',
@@ -168,6 +184,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'print',
+    art: 'foxes',
     name: t('із лисичками', 'with little foxes', 'с лисичками'),
     about: t(
       'Веселі лисички серед ялинок. Малюнок часто обирають для дитячих речей.',
@@ -177,6 +194,7 @@ export const DESIGNS: readonly Design[] = [
   },
   {
     pattern: 'print',
+    art: 'watercolour',
     name: t('з акварельними плямами', 'with watercolour spots', 'с акварельными пятнами'),
     about: t(
       'Плями м’яко переходять одна в одну, тож однакових ділянок на тканині майже немає.',

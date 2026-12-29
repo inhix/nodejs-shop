@@ -10,10 +10,13 @@ The shop is the same every time, except that its sales are planned around today:
   colours, sizes, samples and stock;
 - every tenth product only in Ukrainian, and every tenth without Russian;
 - every eighth sold out, some with one variant sold out; every ninth with a sale (on now, planned, or on its last day);
+- drawn photos: a fabric's pattern in each of its colours, simple drawings of other goods and a picture
+  for every category; every twelfth product has no photo;
 - a few drafts and archived products, and one very long name.
 
-It refuses a shop that has any product or category, and `NODE_ENV=production`. It adds no orders,
-customers or photos.
+It refuses a shop that has any product or category, and `NODE_ENV=production`. It adds no orders
+or customers. It also refuses a bucket that has photos in it already. `--no-photos` leaves them out and
+needs no storage.
 
 ## Beside the usual shop
 
@@ -36,7 +39,9 @@ shop's bucket:** the nightly image sweep deletes every photo its database does n
    export ASSETS_BASE_URL=http://127.0.0.1:8333/shop-test-media
    ```
 
-3. In the same terminal:
+3. Once, if the storage was started before `shop-test-media` was in `docker/seaweedfs/s3.json`, restart
+   it, or the pages may not show the photos: `docker compose restart seaweedfs`.
+4. In the same terminal as in step 2:
 
    ```sh
    pnpm db:migrate
@@ -45,10 +50,13 @@ shop's bucket:** the nightly image sweep deletes every photo its database does n
    ```
 
    One checkout runs one `pnpm dev` at a time: stop the usual shop first, or use another checkout.
+   The worker makes smaller copies of the photos, 50 a minute; until then the pages show the originals.
    For the admin, make an account as in [first-admin.md](first-admin.md), in this terminal too.
 
-To start again, or after a run that was stopped halfway, drop the database and repeat:
+To start again, or after a run that was stopped halfway, remove the test shop's database and bucket, then
+repeat:
 
 ```sh
 docker compose exec postgres sh -c 'dropdb -U "$POSTGRES_USER" shop_test'
+echo 's3.bucket.delete -name shop-test-media' | docker compose exec -T seaweedfs weed shell
 ```

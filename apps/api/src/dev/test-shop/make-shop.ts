@@ -3,13 +3,13 @@ import type {
   CreateProductRequest,
   Locale,
   LocalizedText,
-  Pattern,
   VariantInput,
   VariantSaleInput,
 } from '@shop/contracts';
 
 import { CATEGORIES } from './categories.js';
 import type { TestCategory } from './categories.js';
+import type { Picture } from './draw.js';
 import { FABRICS } from './fabrics.js';
 import type { FabricKind } from './fabrics.js';
 import { GOODS } from './goods.js';
@@ -20,6 +20,14 @@ import type { Colour, Design, Texts } from './words.js';
 export interface TestShopCategory {
   readonly parent: string | null;
   readonly request: Omit<CreateCategoryRequest, 'parentId'> & { readonly slug: string };
+  readonly picture: Picture;
+}
+
+export interface TestShopPhoto {
+  /** The variant it shows; `null`: every one. */
+  readonly sku: string | null;
+  readonly alt: LocalizedText;
+  readonly picture: Picture;
 }
 
 export interface TestShopProduct {
@@ -28,6 +36,8 @@ export interface TestShopProduct {
   readonly request: Omit<CreateProductRequest, 'categoryId'>;
   /** What is available of each variant, in its order: pieces, or 10 cm steps of fabric. */
   readonly stock: readonly number[];
+  /** In their order; every twelfth product has none. */
+  readonly photos: readonly TestShopPhoto[];
 }
 
 export interface TestShop {
@@ -181,13 +191,31 @@ const uah = (hryvnias: number, percent = 100) => ({
   currency: 'UAH' as const,
 });
 
-/** A print has two colours, its ground and its pattern; anything else keeps its own. */
-function familiesOf(colour: Colour, pattern: Pattern | null, dice: Dice) {
-  const [own] = colour.families;
-  if (pattern === null || pattern === 'plain' || own === undefined) return [...colour.families];
-  const other = dice.pick(COLOURS.filter(({ families }) => !families.includes(own))).families[0];
-  return other === undefined ? [own] : [own, other];
+/** From 0 for black to 255 for white, as the eye sees it. */
+function lightness(hex: string): number {
+  const part = (from: number) => Number.parseInt(hex.slice(from, from + 2), 16);
+  return 0.299 * part(1) + 0.587 * part(3) + 0.114 * part(5);
 }
+
+/** The colour of a pattern on its ground: of another family, and much lighter or darker. */
+function inkFor(ground: Colour, dice: Dice): Colour {
+  return dice.pick(
+    COLOURS.filter(
+      ({ families, hex }) =>
+        !families.some((family) => ground.families.includes(family)) &&
+        Math.abs(lightness(hex) - lightness(ground.hex)) > 70,
+    ),
+  );
+}
+
+/** A print has two colours, its ground and its pattern; anything else keeps its own. */
+function familiesOf(colour: Colour, ink: Colour | null) {
+  const [own, other] = [colour.families[0], ink?.families[0]];
+  return own === undefined || other === undefined ? [...colour.families] : [own, other];
+}
+
+/** The most photos a product has: a shop rarely takes one of every colour. */
+const MAX_PHOTOS = 4;
 
 function fabricProduct(
   { fabric, design }: Extract<Idea, { fabric: FabricKind }>,
@@ -201,7 +229,10 @@ function fabricProduct(
     dice.between(Math.ceil(fabric.density[0] / 5), Math.floor(fabric.density[1] / 5)) * 5;
   const price = dice.between(...fabric.price);
   const discount = dice.pick([10, 15, 20, 30]);
-  const colours = dice.shuffled(COLOURS).slice(0, dice.between(1, 6));
+  const colours = dice
+    .shuffled(COLOURS)
+    .slice(0, dice.between(1, 6))
+    .map((colour) => ({ colour, ink: design.pattern === 'plain' ? null : inkFor(colour, dice) }));
   const note = dice.pick(NOTES);
   const shrinkage = dice.pick(['до 2%', 'до 3%', 'до 5%']);
   return {
@@ -239,7 +270,7 @@ function fabricProduct(
     },
     // Fabric is mostly sampled; the rest shows a page without the button.
     samplePrice: dice.next() < 0.8 ? uah(25) : null,
-    variants: colours.map((colour, index): VariantInput => ({
+    variants: colours.map(({ colour, ink }, index): VariantInput => ({
       measure: 'length',
       sku: skuOf(index + 1),
       pricePerMetre: uah(price),
@@ -247,8 +278,17 @@ function fabricProduct(
       minQuantity: 5,
       quantityStep: 1,
       attributes: { color: colour.name },
-      colorFamilies: familiesOf(colour, design.pattern, dice),
+      colorFamilies: familiesOf(colour, ink),
       swatchHex: colour.hex,
+    })),
+    pictures: colours.slice(0, MAX_PHOTOS).map(({ colour, ink }) => ({
+      colour: colour.name,
+      picture: {
+        kind: 'fabric' as const,
+        art: design.art,
+        ground: colour.hex,
+        ink: ink?.hex ?? colour.hex,
+      },
     })),
   };
 }
@@ -262,9 +302,9 @@ function goodsProduct(
 ) {
   const percent = dice.between(100, 133);
   const discount = dice.pick([10, 15, 20, 30]);
-  const colours: (Colour | null)[] = goods.coloured
-    ? dice.shuffled(COLOURS).slice(0, dice.between(1, 4))
-    : [null];
+  const { art, coloured } = goods;
+  const colours: (Colour | null)[] =
+    coloured === true ? dice.shuffled(COLOURS).slice(0, dice.between(1, 4)) : [null];
   const sizes = goods.sizes.map(([size]) => size).join(', ');
   return {
     description: goods.about,
@@ -294,6 +334,14 @@ function goodsProduct(
         colorFamilies: colour === null ? [] : [...colour.families],
         swatchHex: colour?.hex ?? null,
       })),
+    pictures: colours.slice(0, MAX_PHOTOS).map((colour) => ({
+      colour: colour?.name ?? null,
+      picture: {
+        kind: 'goods' as const,
+        art,
+        colour: colour?.hex ?? (coloured === true ? '#d8c3a0' : coloured),
+      },
+    })),
   };
 }
 
@@ -320,9 +368,29 @@ const LONG_NAME_END = t(
   ' для тех, кто шьёт дома: проверенное качество, стойкие цвета и удобный отрез от половины метра',
 );
 
+/** A category shows what is in it, or in the first one below it. */
+function pictureOf(category: TestCategory, index: number): Picture {
+  const below = CATEGORIES.find(({ parent }) => parent === category.slug);
+  if (below !== undefined) return pictureOf(below, index + 7);
+  const colour = COLOURS[(index * 5) % COLOURS.length]?.hex ?? '#d8c3a0';
+  const goods = GOODS.find((kind) => kind.category === category.slug);
+  if (goods !== undefined)
+    return {
+      kind: 'goods',
+      art: goods.art,
+      colour: goods.coloured === true ? colour : goods.coloured,
+    };
+  const patterns = FABRICS.find((kind) => kind.category === category.slug)?.patterns ?? [];
+  const designs = DESIGNS.filter(({ pattern }) => patterns.includes(pattern));
+  const art = designs[index % designs.length]?.art ?? 'plain';
+  const ink = lightness(colour) > 128 ? '#22304f' : '#f7f5f0';
+  return { kind: 'fabric', art, ground: colour, ink };
+}
+
 function categoryRequests(): TestShopCategory[] {
   return CATEGORIES.map((category, index) => ({
     parent: category.parent ?? null,
+    picture: pictureOf(category, index),
     request: {
       slug: category.slug,
       name: category.name,
@@ -373,7 +441,7 @@ export function makeShop({ count, today }: { count: number; today: string }): Te
     const skuOf = (variant: number) =>
       `TS-${String(index + 1).padStart(5, '0')}-${String(variant)}`;
     const sale = saleDays(index, today);
-    const made =
+    const { pictures, ...made } =
       'fabric' in idea
         ? fabricProduct(idea, ownName, skuOf, sale, dice)
         : goodsProduct(idea, ownName, skuOf, sale, dice);
@@ -389,6 +457,13 @@ export function makeShop({ count, today }: { count: number; today: string }): Te
         status: statusOf(index),
       },
       stock: stockOf(index, made.variants, dice),
+      photos: (index % 12 === 9 ? [] : pictures).map(({ colour, picture }) => ({
+        sku: made.variants.find(({ attributes }) => attributes.color === colour)?.sku ?? null,
+        alt: inLanguages(
+          t(ownName.uk + (colour === null ? '' : `, колір: ${colour}`), ownName.en, ownName.ru),
+        ),
+        picture,
+      })),
     };
   });
   return { categories: categoryRequests(), products };

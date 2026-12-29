@@ -6,7 +6,9 @@ import {
 } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { productCount } from '../seed-shop.js';
+import { seedOptions } from '../seed-shop.js';
+import { DESIGN_ARTS, draw, GOODS_ARTS, PICTURE_SIZE } from './draw.js';
+import type { Picture } from './draw.js';
 import { makeShop } from './make-shop.js';
 
 const TODAY = '2026-12-29';
@@ -72,6 +74,20 @@ describe('makeShop (#781)', () => {
     expect(partly.length).toBeGreaterThan(10);
   });
 
+  it('gives a photo of each colour to its variant, and none to every twelfth product', () => {
+    expect(shop.products.filter(({ photos }) => photos.length === 0)).toHaveLength(25);
+    for (const { request, photos } of shop.products)
+      for (const { sku, alt, picture } of photos) {
+        const variant = request.variants.find((candidate) => candidate.sku === sku);
+        const colour = variant?.attributes.color;
+        if (colour === undefined) continue;
+        expect(alt.uk).toContain(colour);
+        expect(picture.kind === 'fabric' ? picture.ground : picture.colour).toBe(
+          variant?.swatchHex,
+        );
+      }
+  });
+
   it('has sales that are on, planned and end today, each below the normal price', () => {
     const states = new Set<string>();
     for (const variant of variants) {
@@ -85,16 +101,35 @@ describe('makeShop (#781)', () => {
   });
 });
 
-describe('productCount', () => {
+describe('seedOptions', () => {
   it.each([
-    [[], 300],
-    [['--products', '500'], 500],
-    [['--', '--products=1'], 1],
+    [[], { products: 300, photos: true }],
+    [['--products', '500'], { products: 500, photos: true }],
+    [['--', '--products=1', '--no-photos'], { products: 1, photos: false }],
     [['--products', '0'], null],
     [['--products', '5001'], null],
     [['--products', 'many'], null],
     [['--everything'], null],
-  ])('reads %j as %j', (argv, count) => {
-    expect(productCount(argv)).toBe(count);
+  ])('reads %j as %j', (argv, options) => {
+    expect(seedOptions(argv)).toEqual(options);
+  });
+});
+
+describe('draw', () => {
+  it.each([
+    ...DESIGN_ARTS.map((art): Picture => ({
+      kind: 'fabric',
+      art,
+      ground: '#f7f5f0',
+      ink: '#22304f',
+    })),
+    ...GOODS_ARTS.map((art): Picture => ({ kind: 'goods', art, colour: '#b3202c' })),
+  ])('draws $kind $art', async (picture) => {
+    const { default: sharp } = await import('sharp');
+    const image = sharp(Buffer.from(draw(picture)));
+    expect(await image.metadata()).toMatchObject({ width: PICTURE_SIZE, height: PICTURE_SIZE });
+    // Something is on it: one flat colour has no spread at all.
+    const { channels } = await image.stats();
+    expect(Math.max(...channels.map(({ stdev }) => stdev))).toBeGreaterThan(3);
   });
 });
