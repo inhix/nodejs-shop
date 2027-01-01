@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { SetStockRequest, Stock, StockChangeReason, VariantStock } from '@shop/contracts';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -67,27 +67,14 @@ export class InventoryService {
   ) {}
 
   /**
-   * `SELECT variant_id, available …`: how much of each variant can be ordered now (on hand above
-   * reserved), for other modules to compose into their own queries, e.g. the storefront's "in
+   * `SELECT variant_id, available, changed_at …`: how much of each variant can be ordered now (on
+   * hand above reserved) and when that last changed, for other modules to compose into their own queries, e.g. the storefront's "in
    * stock" filter, which must work inside one SQL query to page correctly, and which compares
    * `available` with a fabric's minimum cut (ADR 0032). The tables stay private to this module:
    * callers get the subquery, never the table names (#80).
    */
   availableQuantities(): SQL {
-    return sql`SELECT ${stockLevels.variantId} AS variant_id, ${stockLevels.onHand} - ${stockLevels.reserved} AS available FROM ${stockLevels}`;
-  }
-
-  /**
-   * Variants with less than `quantity` left to order, the emptiest first, and among equals the
-   * latest change first (#493). On sale or not: the catalog knows that.
-   */
-  async variantsBelow(quantity: number): Promise<{ variantId: string; available: number }[]> {
-    const available = sql<number>`${stockLevels.onHand} - ${stockLevels.reserved}`;
-    return this.db
-      .select({ variantId: stockLevels.variantId, available })
-      .from(stockLevels)
-      .where(sql`${available} < ${quantity}`)
-      .orderBy(available, desc(stockLevels.updatedAt), desc(stockLevels.variantId));
+    return sql`SELECT ${stockLevels.variantId} AS variant_id, ${stockLevels.onHand} - ${stockLevels.reserved} AS available, ${stockLevels.updatedAt} AS changed_at FROM ${stockLevels}`;
   }
 
   /** Call in the transaction that creates the variant. Zero on hand. */
