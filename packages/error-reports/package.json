@@ -21,7 +21,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@sentry/core": "11.28.0",
+    "@sentry/core": "11.29.0",
     "zod": "catalog:"
   },
   "devDependencies": {
