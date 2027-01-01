@@ -95,7 +95,9 @@ describe('API docs at /docs', () => {
         url: new URL(path, `http://api${PAGE}`).pathname,
       });
       expect(script.statusCode).toBe(200);
-      expect(script.body).not.toMatch(/fonts\.(scalar|googleapis|gstatic)\.com/);
+      for (const host of ['fonts.scalar.com', 'fonts.googleapis.com', 'fonts.gstatic.com']) {
+        expect(script.body).not.toContain(host);
+      }
       expect(html).not.toContain('proxyUrl');
     });
 
