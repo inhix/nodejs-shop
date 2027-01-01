@@ -45,7 +45,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "marked": "catalog:",
-    "radix-ui": "1.9.1",
+    "radix-ui": "1.10.0",
     "tailwind-merge": "3.7.3"
   }
 }
