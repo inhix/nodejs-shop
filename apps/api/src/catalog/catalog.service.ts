@@ -7,7 +7,7 @@ import type {
   ProductImage,
   VariantAttributes,
 } from '@shop/contracts';
-import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
@@ -60,7 +60,7 @@ export interface OrderableVariant {
   readonly buyable: boolean;
 }
 
-/** A variant as staff's overview and reports name it (#493). */
+/** A variant as staff's reports name it (#493). */
 export interface StaffVariant {
   readonly productId: string;
   /** Ukrainian. */
@@ -202,22 +202,6 @@ export class CatalogService {
         },
       ]),
     );
-  }
-
-  /** The largest smallest order among the variants of active products; 0 when there are none. */
-  async largestMinQuantity(): Promise<number> {
-    const [row] = await this.db
-      .select({ largest: max(productVariants.minQuantity) })
-      .from(productVariants)
-      .innerJoin(products, eq(products.id, productVariants.productId))
-      .where(
-        and(
-          eq(products.status, 'active'),
-          isNull(products.deletedAt),
-          isNull(productVariants.deletedAt),
-        ),
-      );
-    return row?.largest ?? 0;
   }
 
   private variantRows(variantIds: readonly string[], executor: DbExecutor = this.db) {

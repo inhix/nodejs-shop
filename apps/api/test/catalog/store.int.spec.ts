@@ -1074,6 +1074,29 @@ describe('storefront catalog (real Postgres)', () => {
       expect((await list(`category=${slug}&color=blue&limit=1`)).total).toBe(2);
     });
 
+    it('leaves drafts and products without variants out of the total, as out of the list (#792)', async () => {
+      const category = await newCategory(unique('Тканини'), undefined, null);
+      const add = async (status: string) => {
+        const response = await admin('POST', '/admin/products', {
+          categoryId: category.id,
+          name: { uk: unique('Тканина') },
+          status,
+          variants: fabric([[[], null]]),
+        });
+        return adminProductSchema.parse(response.json());
+      };
+      const shown = await add('active');
+      await add('draft');
+      const bare = await add('active');
+      await database.db
+        .update(productVariants)
+        .set({ deletedAt: new Date() })
+        .where(eq(productVariants.productId, bare.id));
+      const found = await list(`category=${category.slug}`);
+      expect(found.items.map(({ id }) => id)).toEqual([shown.id]);
+      expect(found.total).toBe(1);
+    });
+
     it("counts each option with every filter but its own group's", async () => {
       const all = await facets(`category=${slug}`);
       expect(all.total).toBe(5);

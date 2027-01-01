@@ -237,6 +237,12 @@ function cardFilters(query: StoreProductFacetsQuery, except?: FacetGroup): SQL[]
   ].filter((filter): filter is SQL => filter !== undefined);
 }
 
+/** The variants `v` of a product `p` its card is about; a product without any is not listed. */
+function variantsOf(query: StoreProductFacetsQuery): SQL {
+  return sql`v.product_id = p.id AND v.deleted_at IS NULL
+    ${query.onSale === true ? sql`AND ${V_ON_SALE}` : sql``}`;
+}
+
 /** A search or a filter, not just a category to browse: these have their own limit (ADR 0014). */
 export function searchesOrFilters(query: StoreProductFacetsQuery): boolean {
   return query.q !== undefined || cardFilters(query).length > 0;
@@ -567,11 +573,7 @@ export class StoreCatalogService {
       `);
       rows.push(...z.array(cardRowSchema).parse(result.rows));
     }
-    // Counted without the cards' other columns, or the stock of every product would be read for it.
-    const counted = await this.db.execute(
-      sql`${await this.cards(query, search, 'counts')} SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
-    );
-    const total = z.object({ total: z.coerce.number().int() }).parse(counted.rows[0]).total;
+    const total = await this.total(query, search);
 
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
@@ -590,6 +592,44 @@ export class StoreCatalogService {
       nextCursor,
       total,
     };
+  }
+
+  /** How many products the whole list has, over all its pages. */
+  private async total(
+    query: StoreProductFacetsQuery,
+    search: { match: SQL; rank: SQL } | undefined,
+  ): Promise<number> {
+    const filters = cardFilters(query);
+    // Without filters nothing of the cards matters, so their prices are not worked out. With them,
+    // not the cards' other columns, or the stock of every product would be read for it.
+    const counted = await this.db.execute(
+      filters.length === 0
+        ? sql`
+          SELECT count(*) AS total
+          FROM products p
+          JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+          WHERE ${await this.visible(query, search)}
+            AND EXISTS (SELECT 1 FROM product_variants v WHERE ${variantsOf(query)})`
+        : sql`${await this.cards(query, search, 'counts')}
+          SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
+    );
+    return z.object({ total: z.coerce.number().int() }).parse(counted.rows[0]).total;
+  }
+
+  /** Which products `p` a list is about: those customers see, in its category and search. */
+  private async visible(
+    query: StoreProductFacetsQuery,
+    search: { match: SQL } | undefined,
+  ): Promise<SQL> {
+    // The ids are looked up first: inside the query, Postgres worked out the colours or stock of
+    // every product in the shop before it looked at the category (#425 N4).
+    const scope =
+      query.category === undefined
+        ? undefined
+        : sql`p.category_id = ANY(${uuidArray(await this.categoryIds(query.category))})`;
+    return sql`p.status = 'active' AND p.deleted_at IS NULL
+      ${scope === undefined ? sql`` : sql`AND ${scope}`}
+      ${search === undefined ? sql`` : sql`AND ${search.match}`}`;
   }
 
   /**
@@ -641,12 +681,6 @@ export class StoreCatalogService {
     search: { match: SQL; rank: SQL } | undefined,
     columns: 'card' | 'counts' = 'card',
   ): Promise<SQL> {
-    // The ids are looked up first: inside the query, Postgres worked out the colours or stock of
-    // every product in the shop before it looked at the category (#425 N4).
-    const scope =
-      query.category === undefined
-        ? undefined
-        : sql`p.category_id = ANY(${uuidArray(await this.categoryIds(query.category))})`;
     const stock = sql`(${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id`;
     // The price depends on what is in stock, so counting by price needs the stock too.
     const byStock =
@@ -695,14 +729,11 @@ export class StoreCatalogService {
             ${byStock ? sql`coalesce(stock.available >= v.min_quantity, false)` : sql`false`} AS in_stock
           FROM product_variants v
           ${byStock ? sql`LEFT JOIN ${stock}` : sql``}
-          WHERE v.product_id = p.id AND v.deleted_at IS NULL
-            ${query.onSale === true ? sql`AND ${V_ON_SALE}` : sql``}
+          WHERE ${variantsOf(query)}
           ORDER BY in_stock DESC, price_amount, v.id
           LIMIT 1
         ) cheapest ON true
-        WHERE p.status = 'active' AND p.deleted_at IS NULL
-          ${scope === undefined ? sql`` : sql`AND ${scope}`}
-          ${search === undefined ? sql`` : sql`AND ${search.match}`}
+        WHERE ${await this.visible(query, search)}
       )
     `;
   }
