@@ -70,8 +70,8 @@
       "groupName": "Next.js"
     },
     {
-      "description": "Security overrides in pnpm-workspace.yaml: changed and removed by hand, see there.",
-      "matchDepNames": ["archiver-utils>glob", "@esbuild-kit/core-utils>esbuild"],
+      "description": "Overrides in pnpm-workspace.yaml: changed and removed by hand, see there.",
+      "matchDepNames": ["@esbuild-kit/core-utils>esbuild", "@nestjs/cli>minimatch", "vite"],
       "enabled": false
     },
     {
