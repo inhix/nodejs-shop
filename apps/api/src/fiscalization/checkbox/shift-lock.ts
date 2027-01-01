@@ -56,7 +56,10 @@ export async function withShiftLock<T>(
   for (;;) {
     let held: boolean;
     try {
-      held = (await withinDeadline(redis.set(KEY, owner, { NX: true, PX: ttlMs }))) === 'OK';
+      held =
+        (await withinDeadline(
+          redis.set(KEY, owner, { condition: 'NX', expiration: { type: 'PX', value: ttlMs } }),
+        )) === 'OK';
     } catch {
       // Without the lock; a Redis that was only slow may have granted it, so it is freed below.
       break;

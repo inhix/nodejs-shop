@@ -8,8 +8,8 @@ catalog:
   '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
-  '@vitest/coverage-v8': 5.1.0
-  eslint: 10.15.0
+  '@vitest/coverage-v8': 5.1.2
+  eslint: 10.17.0
   lucide-react: 1.96.0
   marked: 18.4.4
   next: 16.5.3
@@ -20,7 +20,7 @@ catalog:
   tailwindcss: 4.3.5
   typescript: 6.0.3
   # Keep equal to @vitest/coverage-v8, which peers on this exact version.
-  vitest: 5.1.0
+  vitest: 5.1.2
   zod: 4.6.7
 
 # Fail install when the Node version does not satisfy "engines".
@@ -29,16 +29,17 @@ engineStrict: true
 saveExact: true
 # Only resolve package versions published at least 7 days ago (minutes).
 minimumReleaseAge: 10080
-# Security overrides for transitive dev dependencies. Remove each when its parent updates.
+# Overrides for transitive dev dependencies, most for security. Remove each when its parent updates.
 overrides:
   # drizzle-kit 0.31 still loads @esbuild-kit/core-utils, which pins esbuild 0.18
   # (GHSA-67mh-4wv8-2f99, fixed in 0.25.0). Its esbuild calls work unchanged on 0.25.
   # Remove when drizzle-kit drops @esbuild-kit (the 1.0 release does).
   '@esbuild-kit/core-utils>esbuild': 0.25.12
-  # Testcontainers -> archiver -> archiver-utils 5 pins glob 10 (GHSA-3g3m-2fjr-6pw4), which
-  # brings minimatch 9 (GHSA-g3hv-75wg-m249). archiver-utils only calls glob.sync, which glob 14
-  # keeps. Remove when archiver-utils depends on a patched glob.
-  'archiver-utils>glob': 14.0.6
+  # @nestjs/cli 12.1 pins minimatch 11.0.10 (GHSA-p9q2-3w37-w9wr). Remove when it pins 11.0.25 or later.
+  '@nestjs/cli>minimatch': 11.0.25
+  # From 8.4 Vitest counts about 540 more branches in the same API code, and the same tests fall below
+  # the coverage limits. Remove together with setting the limits anew.
+  vite: 8.3.8
 
 # Dependency install scripts run only when allowed here. Denied entries are not needed:
 # ssh2 and cpu-features are optional native speedups (Testcontainers via SSH Docker hosts),

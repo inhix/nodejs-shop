@@ -50,7 +50,7 @@ export const createCodBlockRequestSchema = z
     reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),
   })
   .refine((body) => (body.phone === undefined) !== (body.userId === undefined), {
-    message: 'Give either phone or userId.',
+    error: 'Give either phone or userId.',
     path: ['phone'],
   })
   .meta({ id: 'CreateCodBlockRequest' });

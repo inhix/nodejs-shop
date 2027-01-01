@@ -408,7 +408,9 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
     // A holder whose lock expired and was taken by another worker leaves the new one alone.
     await withShiftLock(redis, async () => {
-      await redis.set('lock:checkbox-shift', 'another-worker', { PX: 10_000 });
+      await redis.set('lock:checkbox-shift', 'another-worker', {
+        expiration: { type: 'PX', value: 10_000 },
+      });
     });
     expect(await redis.get('lock:checkbox-shift')).toBe('another-worker');
     await redis.del('lock:checkbox-shift');
@@ -1725,7 +1727,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     it('signs in again when the cached token is revoked before the close', async () => {
       checkbox.openShift();
       // A token from an earlier sign-in, no longer accepted.
-      await redis.set('checkbox:token', 'token-revoked', { EX: 60 });
+      await redis.set('checkbox:token', 'token-revoked', { expiration: { type: 'EX', value: 60 } });
 
       expect(await service().closeShift()).toBe('closed');
 

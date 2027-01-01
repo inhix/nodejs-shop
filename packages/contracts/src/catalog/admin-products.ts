@@ -73,7 +73,7 @@ export const pricePerMetreInputSchema = z
       .min(0)
       .max(MAX_KOPIYKAS)
       .refine((amount) => amount % STEPS_PER_METRE === 0, {
-        message: 'A price per metre is a multiple of 10 kopiykas',
+        error: 'A price per metre is a multiple of 10 kopiykas',
       }),
     currency: z.literal('UAH'),
   })
@@ -102,7 +102,7 @@ export const variantSaleInputSchema = z
   })
   .refine(({ startsOn, endsOn }) => startsOn <= endsOn, {
     path: ['endsOn'],
-    message: 'A sale ends on the day it starts or later',
+    error: 'A sale ends on the day it starts or later',
   })
   .meta({ id: 'VariantSaleInput' });
 
@@ -258,7 +258,7 @@ export const lengthVariantInputSchema = z
   })
   .refine(({ minQuantity, quantityStep }) => minFitsStep(minQuantity, quantityStep), {
     path: ['minQuantity'],
-    message: MIN_OFF_STEP_MESSAGE,
+    error: MIN_OFF_STEP_MESSAGE,
   })
   .meta({ id: 'LengthVariantInput' });
 
@@ -343,7 +343,7 @@ export const updateVariantRequestSchema = z
       minQuantity === undefined ||
       quantityStep === undefined ||
       minFitsStep(minQuantity, quantityStep),
-    { path: ['minQuantity'], message: MIN_OFF_STEP_MESSAGE },
+    { path: ['minQuantity'], error: MIN_OFF_STEP_MESSAGE },
   )
   .meta({ id: 'UpdateVariantRequest' });
 

@@ -99,7 +99,7 @@ export const saveContactLinksRequestSchema = z
       )
       .max(CONTACT_NETWORKS.length)
       .refine((links) => new Set(links.map(({ network }) => network)).size === links.length, {
-        message: 'Each network once.',
+        error: 'Each network once.',
       }),
   })
   .meta({ id: 'SaveContactLinksRequest' });

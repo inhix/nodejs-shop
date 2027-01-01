@@ -298,7 +298,7 @@ function PointList({
       )}
       <div aria-live="polite" aria-busy={loading} className="flex flex-col gap-2">
         {failed && <p className="text-sm text-destructive">{t('searchFailed')}</p>}
-        {!loading && pages !== null && pages.items.length === 0 && (
+        {!loading && pages?.items.length === 0 && (
           <p className="text-sm text-muted-foreground">{t('noPoints')}</p>
         )}
         {pages !== null && pages.items.length > 0 && (

@@ -40,7 +40,7 @@ export const saveInfoLineRequestSchema = z
   })
   .refine(({ shown, text }) => !shown || text !== null, {
     path: ['text', 'uk'],
-    message: 'A line that is shown needs a text.',
+    error: 'A line that is shown needs a text.',
   })
   .meta({ id: 'SaveInfoLineRequest' });
 

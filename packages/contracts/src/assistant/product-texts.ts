@@ -47,7 +47,7 @@ export const productTextRequestSchema = z
   .refine(
     ({ action, description }) =>
       description !== undefined || (action !== 'improve' && action !== 'shorten'),
-    { path: ['description'], message: 'There is no text to improve or shorten' },
+    { path: ['description'], error: 'There is no text to improve or shorten' },
   );
 
 export type ProductTextRequest = z.infer<typeof productTextRequestSchema>;

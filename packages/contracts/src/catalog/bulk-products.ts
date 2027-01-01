@@ -68,13 +68,13 @@ export const bulkSaleSchema = z
   })
   .refine(({ startsOn, endsOn }) => startsOn <= endsOn, {
     path: ['endsOn'],
-    message: 'A sale ends on the day it starts or later',
+    error: 'A sale ends on the day it starts or later',
   })
   .refine(
     ({ discount }) =>
       discount.how === 'fixed' ||
       (discount.how === 'percent' ? discount.basisPoints : discount.amount) < 0,
-    { path: ['discount'], message: 'A sale lowers the price' },
+    { path: ['discount'], error: 'A sale lowers the price' },
   )
   .meta({ id: 'BulkSale' });
 

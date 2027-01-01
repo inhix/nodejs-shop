@@ -28,7 +28,7 @@ export const variantAttributesSchema = z
   // Values show on the storefront, in the admin and on receipts: no invisible characters (#141).
   .record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), lineTextSchema(100))
   .refine((attributes) => Object.keys(attributes).length <= MAX_VARIANT_ATTRIBUTES, {
-    message: `At most ${String(MAX_VARIANT_ATTRIBUTES)} attributes`,
+    error: `At most ${String(MAX_VARIANT_ATTRIBUTES)} attributes`,
   })
   .meta({ id: 'VariantAttributes' });
 
