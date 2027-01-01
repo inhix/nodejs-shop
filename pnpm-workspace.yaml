@@ -5,7 +5,7 @@ packages:
 # Versions shared by several workspace packages. Reference them with "catalog:".
 catalog:
   '@tailwindcss/postcss': 4.3.5
-  '@types/node': 26.6.6
+  '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
   '@vitest/coverage-v8': 5.1.0
