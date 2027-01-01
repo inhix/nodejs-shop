@@ -32,7 +32,7 @@
     "shipping:sender-refs": "nest build && node --env-file-if-exists=../../.env dist/shipping/sender-refs.main.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.22.0",
+    "@anthropic-ai/sdk": "1.25.0",
     "@aws-sdk/client-s3": "3.1197.0",
     "@aws-sdk/client-sesv2": "3.1197.0",
     "@aws-sdk/s3-presigned-post": "3.1197.0",
