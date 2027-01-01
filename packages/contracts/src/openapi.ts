@@ -129,6 +129,7 @@ import {
   storeCategoryListSchema,
   storeCategoryParamsSchema,
   storePopularFabricsSchema,
+  storeProductAddressesSchema,
   storeSalesSchema,
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
@@ -912,6 +913,19 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': {
           description: 'Counts what customers can see, sold out or not.',
           content: { 'application/json': { schema: storeSalesSchema } },
+        },
+      },
+    },
+  },
+  '/store/product-addresses': {
+    get: {
+      operationId: 'listStoreProductAddresses',
+      tags: ['store'],
+      summary: 'The address and languages of every product, for the sitemap',
+      responses: {
+        '200': {
+          description: 'All products customers can see, the newest first; at most 50,000.',
+          content: { 'application/json': { schema: storeProductAddressesSchema } },
         },
       },
     },
