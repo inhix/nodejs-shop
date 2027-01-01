@@ -3,7 +3,7 @@
 # One image for the API, the worker and the migration step; they differ only in the command:
 # migrations run with `node dist/database/migrate.js` before the new API version starts.
 
-ARG NODE_IMAGE=node:26.13.1-trixie-slim
+ARG NODE_IMAGE=node:26.15.1-trixie-slim
 
 # 1. Keep only the files @shop/api needs (better layer caching, smaller context).
 FROM ${NODE_IMAGE} AS pruner
