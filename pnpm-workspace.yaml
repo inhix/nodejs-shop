@@ -8,8 +8,8 @@ catalog:
   '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
-  '@vitest/coverage-v8': 5.1.0
-  eslint: 10.15.0
+  '@vitest/coverage-v8': 5.1.2
+  eslint: 10.17.0
   lucide-react: 1.96.0
   marked: 18.4.4
   next: 16.5.3
@@ -20,7 +20,7 @@ catalog:
   tailwindcss: 4.3.5
   typescript: 6.0.3
   # Keep equal to @vitest/coverage-v8, which peers on this exact version.
-  vitest: 5.1.0
+  vitest: 5.1.2
   zod: 4.6.7
 
 # Fail install when the Node version does not satisfy "engines".
