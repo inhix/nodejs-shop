@@ -506,6 +506,12 @@ describe('sale prices (#752, real Postgres)', () => {
         { id: mixed.id, priceFrom: uah(40_000), sale: { oldPrice: uah(50_000), percent: 20 } },
       ]);
       expect(await list('onSale=true&maxPrice=30000')).toEqual([]);
+      // The total is counted without the cards (#792), so it is checked beside the list.
+      const total = async (query: string) =>
+        storeProductListSchema.parse((await app.inject({ url: `/store/products?${query}` })).json())
+          .total;
+      expect(await total('onSale=true')).toBe(1);
+      expect(await total(`category=${category.slug}`)).toBe(3);
       const facets = await app.inject({ url: '/store/facets?onSale=true' });
       expect(storeProductFacetsSchema.parse(facets.json()).total).toBe(1);
       expect((await app.inject({ url: '/store/products?onSale=yes' })).statusCode).toBe(400);
