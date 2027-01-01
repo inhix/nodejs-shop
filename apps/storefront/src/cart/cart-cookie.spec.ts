@@ -27,8 +27,8 @@ describe('cartItemCount', () => {
   });
 
   it('adds up the quantities of every line', () => {
-    expect(cartItemCount(lines(2, 1) as never)).toBe(3);
-    expect(cartItemCount(lines() as never)).toBe(0);
+    expect(cartItemCount(lines(2, 1))).toBe(3);
+    expect(cartItemCount(lines())).toBe(0);
   });
 });
 

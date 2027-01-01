@@ -85,11 +85,17 @@ describe('API docs at /docs', () => {
       expect(html).not.toMatch(/fonts\.scalar\.com|cdn\.jsdelivr\.net|unpkg\.com|request-proxy/);
     });
 
-    it("tells Scalar's script not to load web fonts or route requests through a proxy", async () => {
-      // The script fetches fonts and proxies itself, after the page loads, so the HTML above
-      // cannot show them; the configuration it receives is what keeps them off.
+    it("gives Scalar's script no web fonts to load and no proxy to route requests through", async () => {
+      // The script fetches both itself, after the page loads, so the HTML above cannot show them:
+      // the fonts would be in the script, the proxy in the configuration it receives.
       const html = (await app.inject({ method: 'GET', url: PAGE })).body;
-      expect(html).toMatch(/"withDefaultFonts":\s*false/);
+      const path = referencedUrls(html).find((url) => url.endsWith('.js')) ?? '';
+      const script = await app.inject({
+        method: 'GET',
+        url: new URL(path, `http://api${PAGE}`).pathname,
+      });
+      expect(script.statusCode).toBe(200);
+      expect(script.body).not.toMatch(/fonts\.(scalar|googleapis|gstatic)\.com/);
       expect(html).not.toContain('proxyUrl');
     });
 

@@ -25,7 +25,7 @@ describe('WorkerHeartbeat', () => {
     await vi.advanceTimersByTimeAsync(2 * HEARTBEAT_EVERY_MS);
     expect(set).toHaveBeenCalledTimes(2);
     expect(set).toHaveBeenCalledWith('worker:heartbeat', expect.any(String), {
-      EX: HEARTBEAT_TTL_S,
+      expiration: { type: 'EX', value: HEARTBEAT_TTL_S },
     });
     it.beforeApplicationShutdown();
     await vi.advanceTimersByTimeAsync(2 * HEARTBEAT_EVERY_MS);

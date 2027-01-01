@@ -284,26 +284,26 @@ export const appConfigSchema = configSchema
   .refine(
     (config) =>
       (config.S3_ACCESS_KEY_ID === undefined) === (config.S3_SECRET_ACCESS_KEY === undefined),
-    { path: ['S3_SECRET_ACCESS_KEY'], message: 'Set both S3 keys or neither' },
+    { path: ['S3_SECRET_ACCESS_KEY'], error: 'Set both S3 keys or neither' },
   )
   .refine(
     (config) => config.CARD_PAYMENT_PROVIDERS.length === 0 || config.PUBLIC_API_URL !== undefined,
-    { path: ['PUBLIC_API_URL'], message: 'Card payments need PUBLIC_API_URL for webhooks' },
+    { path: ['PUBLIC_API_URL'], error: 'Card payments need PUBLIC_API_URL for webhooks' },
   )
   .refine(
     (config) => config.CARD_PAYMENT_PROVIDERS.length === 0 || config.STOREFRONT_URL !== undefined,
-    { path: ['STOREFRONT_URL'], message: 'Card payments need STOREFRONT_URL to return to' },
+    { path: ['STOREFRONT_URL'], error: 'Card payments need STOREFRONT_URL to return to' },
   )
   .refine(
     (config) =>
       !config.CARD_PAYMENT_PROVIDERS.includes('monobank') || config.MONOBANK_TOKEN !== undefined,
-    { path: ['MONOBANK_TOKEN'], message: 'monobank is enabled but has no token' },
+    { path: ['MONOBANK_TOKEN'], error: 'monobank is enabled but has no token' },
   )
   .refine(
     (config) =>
       !config.CARD_PAYMENT_PROVIDERS.includes('liqpay') ||
       (config.LIQPAY_PUBLIC_KEY !== undefined && config.LIQPAY_PRIVATE_KEY !== undefined),
-    { path: ['LIQPAY_PRIVATE_KEY'], message: 'liqpay is enabled but lacks its key pair' },
+    { path: ['LIQPAY_PRIVATE_KEY'], error: 'liqpay is enabled but lacks its key pair' },
   )
   // Production guards (#185 J2): an operator mistake here costs money, so refuse to boot.
   // monobank's webhook signing key comes from MONOBANK_API_URL, and LiqPay's card form posts to
@@ -312,20 +312,20 @@ export const appConfigSchema = configSchema
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.MONOBANK_API_URL === OFFICIAL_PROVIDER_URLS.MONOBANK_API_URL,
-    { path: ['MONOBANK_API_URL'], message: 'Production must use monobank’s official API' },
+    { path: ['MONOBANK_API_URL'], error: 'Production must use monobank’s official API' },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.LIQPAY_API_URL === OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL,
-    { path: ['LIQPAY_API_URL'], message: 'Production must use LiqPay’s official API' },
+    { path: ['LIQPAY_API_URL'], error: 'Production must use LiqPay’s official API' },
   )
   // Checkout needs the branch directory, which only the key can fill (#241, decision 7).
   .refine(
     (config) => config.NODE_ENV !== 'production' || config.NOVA_POSHTA_API_KEY !== undefined,
     {
       path: ['NOVA_POSHTA_API_KEY'],
-      message: 'Production needs a Nova Poshta API key',
+      error: 'Production needs a Nova Poshta API key',
     },
   )
   // Waybills need the whole sender, or none of it (#249).
@@ -334,18 +334,18 @@ export const appConfigSchema = configSchema
       const set = SENDER_FIELDS.filter((name) => config[name] !== undefined).length;
       return set === 0 || set === SENDER_FIELDS.length;
     },
-    { path: ['NOVA_POSHTA_SENDER_REF'], message: 'Set every NOVA_POSHTA_SENDER_* or none' },
+    { path: ['NOVA_POSHTA_SENDER_REF'], error: 'Set every NOVA_POSHTA_SENDER_* or none' },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' || SENDER_FIELDS.every((name) => config[name] !== undefined),
-    { path: ['NOVA_POSHTA_SENDER_REF'], message: 'Production needs the Nova Poshta sender' },
+    { path: ['NOVA_POSHTA_SENDER_REF'], error: 'Production needs the Nova Poshta sender' },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.NOVA_POSHTA_API_URL === OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL,
-    { path: ['NOVA_POSHTA_API_URL'], message: 'Production must use Nova Poshta’s official API' },
+    { path: ['NOVA_POSHTA_API_URL'], error: 'Production must use Nova Poshta’s official API' },
   )
   // Fiscal receipts (ADR 0021, #259): both credentials or neither; production needs them, the
   // official host, and an explicit decision on tax codes.
@@ -354,36 +354,35 @@ export const appConfigSchema = configSchema
       (config.CHECKBOX_LICENSE_KEY === undefined) === (config.CHECKBOX_CASHIER_PIN === undefined),
     {
       path: ['CHECKBOX_CASHIER_PIN'],
-      message: 'Set CHECKBOX_LICENSE_KEY and CHECKBOX_CASHIER_PIN together',
+      error: 'Set CHECKBOX_LICENSE_KEY and CHECKBOX_CASHIER_PIN together',
     },
   )
   .refine(
     (config) => config.NODE_ENV !== 'production' || config.CHECKBOX_LICENSE_KEY !== undefined,
-    { path: ['CHECKBOX_LICENSE_KEY'], message: 'Production needs a Checkbox cash register' },
+    { path: ['CHECKBOX_LICENSE_KEY'], error: 'Production needs a Checkbox cash register' },
   )
   .refine(
     (config) => config.NODE_ENV !== 'production' || config.CHECKBOX_COD_RECEIPTS !== undefined,
     {
       path: ['CHECKBOX_COD_RECEIPTS'],
-      message:
-        'Production must set CHECKBOX_COD_RECEIPTS (true once the Checkbox cabinet is set up)',
+      error: 'Production must set CHECKBOX_COD_RECEIPTS (true once the Checkbox cabinet is set up)',
     },
   )
   .refine((config) => config.NODE_ENV !== 'production' || config.CHECKBOX_TAX_CODES !== undefined, {
     path: ['CHECKBOX_TAX_CODES'],
-    message: 'Production must set CHECKBOX_TAX_CODES (empty if not taxable)',
+    error: 'Production must set CHECKBOX_TAX_CODES (empty if not taxable)',
   })
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.CHECKBOX_API_URL === OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL,
-    { path: ['CHECKBOX_API_URL'], message: 'Production must use Checkbox’s official API' },
+    { path: ['CHECKBOX_API_URL'], error: 'Production must use Checkbox’s official API' },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.ANTHROPIC_API_URL === OFFICIAL_PROVIDER_URLS.ANTHROPIC_API_URL,
-    { path: ['ANTHROPIC_API_URL'], message: 'Production must use Anthropic’s official API' },
+    { path: ['ANTHROPIC_API_URL'], error: 'Production must use Anthropic’s official API' },
   )
   .refine(
     (config) =>
@@ -391,41 +390,41 @@ export const appConfigSchema = configSchema
       (config.REQUESTS_GITHUB_TOKEN === undefined),
     {
       path: ['REQUESTS_GITHUB_TOKEN'],
-      message: 'Set REQUESTS_GITHUB_REPOSITORY and REQUESTS_GITHUB_TOKEN together, or neither',
+      error: 'Set REQUESTS_GITHUB_REPOSITORY and REQUESTS_GITHUB_TOKEN together, or neither',
     },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.GITHUB_API_URL === OFFICIAL_PROVIDER_URLS.GITHUB_API_URL,
-    { path: ['GITHUB_API_URL'], message: 'Production must use GitHub’s official API' },
+    { path: ['GITHUB_API_URL'], error: 'Production must use GitHub’s official API' },
   )
   // Email (ADR 0023, #263): a sender needs a From address and the storefront for its links;
   // production sends through SES only.
   .refine((config) => config.EMAIL_SENDER === undefined || config.EMAIL_FROM !== undefined, {
     path: ['EMAIL_FROM'],
-    message: 'EMAIL_SENDER needs EMAIL_FROM',
+    error: 'EMAIL_SENDER needs EMAIL_FROM',
   })
   .refine((config) => config.EMAIL_SENDER !== 'ses' || config.SUPPORT_EMAIL !== undefined, {
     path: ['SUPPORT_EMAIL'],
-    message: 'Emails need SUPPORT_EMAIL as their reply address',
+    error: 'Emails need SUPPORT_EMAIL as their reply address',
   })
   .refine(
     (config) =>
       config.STOREFRONT_REFRESH_SECRET === undefined || config.STOREFRONT_URL !== undefined,
-    { path: ['STOREFRONT_URL'], message: 'Refreshing the storefront needs its STOREFRONT_URL' },
+    { path: ['STOREFRONT_URL'], error: 'Refreshing the storefront needs its STOREFRONT_URL' },
   )
   .refine((config) => config.EMAIL_SENDER === undefined || config.STOREFRONT_URL !== undefined, {
     path: ['STOREFRONT_URL'],
-    message: 'Emails need STOREFRONT_URL for their links',
+    error: 'Emails need STOREFRONT_URL for their links',
   })
   .refine((config) => config.NODE_ENV !== 'production' || config.EMAIL_SENDER === 'ses', {
     path: ['EMAIL_SENDER'],
-    message: 'Production sends email through SES',
+    error: 'Production sends email through SES',
   })
   .refine((config) => config.NODE_ENV !== 'production' || config.STAFF_ALERT_EMAIL !== undefined, {
     path: ['STAFF_ALERT_EMAIL'],
-    message: 'Production needs STAFF_ALERT_EMAIL for money alerts',
+    error: 'Production needs STAFF_ALERT_EMAIL for money alerts',
   })
   .refine(
     (config) =>
@@ -437,7 +436,7 @@ export const appConfigSchema = configSchema
       ),
     {
       path: ['LIQPAY_PUBLIC_KEY'],
-      message: 'LiqPay needs sandbox keys on staging and real ones in production',
+      error: 'LiqPay needs sandbox keys on staging and real ones in production',
     },
   )
   // Client IP (ADR 0024, #136): unset, every customer behind Next.js shares one rate limit. A hop
@@ -449,7 +448,7 @@ export const appConfigSchema = configSchema
       (Array.isArray(TRUST_PROXY) && !TRUST_PROXY.some((entry) => entry.endsWith('/0'))),
     {
       path: ['TRUST_PROXY'],
-      message: 'Production needs TRUST_PROXY as the Next.js and ALB addresses or CIDR ranges',
+      error: 'Production needs TRUST_PROXY as the Next.js and ALB addresses or CIDR ranges',
     },
   )
   .refine(
@@ -457,18 +456,18 @@ export const appConfigSchema = configSchema
       config.NODE_ENV !== 'production' ||
       config.PUBLIC_API_URL === undefined ||
       isPublicHttpsUrl(config.PUBLIC_API_URL),
-    { path: ['PUBLIC_API_URL'], message: 'Production needs a public https address' },
+    { path: ['PUBLIC_API_URL'], error: 'Production needs a public https address' },
   )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.STOREFRONT_URL === undefined ||
       isPublicHttpsUrl(config.STOREFRONT_URL),
-    { path: ['STOREFRONT_URL'], message: 'Production needs a public https address' },
+    { path: ['STOREFRONT_URL'], error: 'Production needs a public https address' },
   )
   .refine(
     (config) => config.NODE_ENV !== 'production' || isPublicHttpsUrl(config.ASSETS_BASE_URL),
-    { path: ['ASSETS_BASE_URL'], message: 'Production needs a public https address' },
+    { path: ['ASSETS_BASE_URL'], error: 'Production needs a public https address' },
   )
   .transform((config) => ({
     ...config,

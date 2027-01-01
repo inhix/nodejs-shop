@@ -35,7 +35,9 @@ export class RedisTokenStore implements TokenStore {
   async set(token: string): Promise<void> {
     this.local = token;
     try {
-      await withinDeadline(this.redis.set(KEY, token, { EX: TTL_S }));
+      await withinDeadline(
+        this.redis.set(KEY, token, { expiration: { type: 'EX', value: TTL_S } }),
+      );
     } catch {
       // Kept locally; the next worker signs in on its own.
     }

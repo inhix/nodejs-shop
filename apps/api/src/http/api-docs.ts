@@ -51,7 +51,7 @@ export function docsPagePolicy(html: string): Record<string, string[]> {
  * Serves the Scalar API reference at `/docs` and the document at `/docs/openapi.json`.
  *
  * The page is self-contained: Scalar's script is served by this API (`/docs/js/scalar.js`),
- * its default web fonts are off, and no request proxy is set, so opening the docs contacts no
+ * it has no web fonts, and no request proxy is set, so opening the docs contacts no
  * outside servers. Its Content-Security-Policy holds the browser to that.
  */
 export async function registerApiDocs(app: NestFastifyApplication): Promise<void> {
@@ -75,7 +75,6 @@ export async function registerApiDocs(app: NestFastifyApplication): Promise<void
       logLevel: 'warn',
       configuration: {
         content: readOpenApiDocument(),
-        withDefaultFonts: false,
       },
     });
   });

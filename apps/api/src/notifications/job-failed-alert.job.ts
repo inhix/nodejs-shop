@@ -43,7 +43,7 @@ export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayl
     // `alert:job-failed:{name}` (CLAUDE.md key naming), with a TTL. Without Redis, alert anyway.
     const key = `alert:job-failed:${failure.jobName}`;
     const mayAlert = await this.redis
-      .set(key, data.eventId, { NX: true, EX: ALERT_EVERY_S })
+      .set(key, data.eventId, { condition: 'NX', expiration: { type: 'EX', value: ALERT_EVERY_S } })
       .then(async (answer) => {
         if (answer === 'OK') return true;
         // Our own key: an earlier try set it, but its email failed (#423 M1). `send` never sends

@@ -74,7 +74,7 @@ describe('job failure alerts (#295)', () => {
     expect(calls[0]).toEqual([
       'alert:job-failed:fiscalization.record_cod_receipt',
       'evt-1',
-      { NX: true, EX: 3600 },
+      { condition: 'NX', expiration: { type: 'EX', value: 3600 } },
     ]);
   });
 

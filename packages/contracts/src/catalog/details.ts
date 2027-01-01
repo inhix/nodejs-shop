@@ -68,7 +68,7 @@ export const colorFamiliesSchema = z
   .array(colorFamilySchema)
   .max(MAX_COLOR_FAMILIES)
   .refine((families) => new Set(families).size === families.length, {
-    message: 'A colour family is listed once',
+    error: 'A colour family is listed once',
   })
   .meta({ id: 'ColorFamilies' });
 

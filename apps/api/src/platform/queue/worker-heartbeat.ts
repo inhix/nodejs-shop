@@ -10,7 +10,9 @@ const KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_S = 3 * 60;
 
 export async function leaveHeartbeat(redis: RedisClient): Promise<void> {
-  await redis.set(KEY, new Date().toISOString(), { EX: HEARTBEAT_TTL_S });
+  await redis.set(KEY, new Date().toISOString(), {
+    expiration: { type: 'EX', value: HEARTBEAT_TTL_S },
+  });
 }
 
 export async function hasHeartbeat(redis: RedisClient): Promise<boolean> {
