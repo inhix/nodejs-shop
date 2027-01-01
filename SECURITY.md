@@ -17,9 +17,9 @@ Only the `main` branch is supported. There are no released versions yet.
 - CodeQL scans the code on every pull request and weekly.
 - Trivy scans the API, storefront and admin images on every pull request and weekly.
 - Dependency review blocks pull requests that add vulnerable or strong-copyleft dependencies.
-- Renovate (the GitHub app) opens ordinary dependency updates in the first week of each month, the
-  development tools together in one PR, and a new major version only when it is ticked in the
-  dependency dashboard. Fixes for known vulnerabilities in our direct dependencies come at once, on
+- Renovate (the GitHub app) opens ordinary dependency updates in the first week of each month:
+  all small ones together in one PR, Next.js in its own (ADR 0008 asks for a check by hand), and a
+  new major version only when it is ticked in the dependency dashboard. Fixes for known vulnerabilities in our direct dependencies come at once, on
   any day. Only versions at least 7 days old are installed. A weekly `pnpm audit` fails on high or critical advisories in any dependency,
   dev tooling included.
 - Secret scanning with push protection is enabled; GitHub Actions are pinned by commit SHA.
