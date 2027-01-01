@@ -10,8 +10,11 @@ import { conflict } from './editing.js';
 /** Sales start and end at midnight in Kyiv, wherever the server is. */
 const SHOP_TIME_ZONE = 'Europe/Kyiv';
 
-/** The day it is in the shop, in SQL. */
-export const SHOP_DAY = sql`(now() AT TIME ZONE '${sql.raw(SHOP_TIME_ZONE)}')::date`;
+/**
+ * The day it is in the shop, in SQL. A subquery, so that Postgres works it out once and not for
+ * every variant it reads: that took up to two thirds of a catalog query's time.
+ */
+export const SHOP_DAY = sql`(SELECT (now() AT TIME ZONE '${sql.raw(SHOP_TIME_ZONE)}')::date)`;
 
 /** The same as `YYYY-MM-DD`: `en-CA` writes dates that way. */
 const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', {
