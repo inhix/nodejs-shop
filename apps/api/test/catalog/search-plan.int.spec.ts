@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { V_ON_SALE } from '../../src/catalog/sale-price.js';
 import { searchTerms } from '../../src/catalog/search.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -47,5 +48,19 @@ describe('storefront search plan (real Postgres)', () => {
     const plan = await planOf('су');
     expect(plan).toContain('products_search_vector_idx');
     expect(plan).not.toContain('products_search_name_trgm_idx');
+  });
+
+  it('works out the day in the shop once, not for every variant (#792)', async () => {
+    const result = await database.db.execute(
+      sql`EXPLAIN (VERBOSE) SELECT ${V_ON_SALE} FROM product_variants v`,
+    );
+    const plan = result.rows.map((row) => String(row['QUERY PLAN']));
+    // What is read for each variant only looks at the answer.
+    const perVariant = plan.slice(
+      0,
+      plan.findIndex((line) => line.trim() === 'InitPlan 1'),
+    );
+    expect(perVariant.join()).toContain('InitPlan 1');
+    expect(perVariant.join()).not.toContain('Europe/Kyiv');
   });
 });

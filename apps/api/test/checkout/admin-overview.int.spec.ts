@@ -697,6 +697,28 @@ describe("the admin's overview and reports (real Postgres)", () => {
     expect(soldOut.items).toHaveLength(20);
   });
 
+  it('answers with more sold-out variants than a query takes parameters (#799)', async () => {
+    const wanted = await variant({ onHand: 0 });
+    await database.db
+      .insert(backInStockRequests)
+      .values({ variantId: wanted.id, email: 'one@example.com', locale: 'uk' });
+    await database.db.execute(sql`
+      WITH more AS (
+        INSERT INTO product_variants (id, product_id, sku, price_amount)
+        SELECT uuidv7(), (SELECT product_id FROM product_variants WHERE id = ${wanted.id}), 'MORE-' || n, 9000
+        FROM generate_series(1, 65535) n
+        RETURNING id
+      )
+      INSERT INTO stock_levels (variant_id) SELECT id FROM more
+    `);
+
+    const { soldOut } = (await overview()).stock;
+
+    expect(soldOut.count).toBe(65_536);
+    expect(soldOut.items).toHaveLength(20);
+    expect(soldOut.items[0]).toMatchObject({ sku: wanted.sku, waiting: 1 });
+  });
+
   it("shows today's sales to administrators only", async () => {
     await order('paid', { discount: 10_000 });
     await order('confirmed');

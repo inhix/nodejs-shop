@@ -5,12 +5,12 @@ packages:
 # Versions shared by several workspace packages. Reference them with "catalog:".
 catalog:
   '@tailwindcss/postcss': 4.3.5
-  '@types/node': 26.6.6
+  '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
   '@vitest/coverage-v8': 5.1.0
   eslint: 10.15.0
-  lucide-react: 1.90.0
+  lucide-react: 1.96.0
   marked: 18.4.4
   next: 16.5.3
   next-intl: 4.17.5

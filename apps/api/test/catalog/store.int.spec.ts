@@ -9,6 +9,7 @@ import {
   productDetailSchema,
   sessionSchema,
   storeCategoryListSchema,
+  storeProductAddressesSchema,
   storeProductFacetsSchema,
   storeProductListSchema,
 } from '@shop/contracts';
@@ -17,7 +18,11 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { categories as categoriesTable, productImages } from '../../src/catalog/catalog.schema.js';
+import {
+  categories as categoriesTable,
+  productImages,
+  productVariants,
+} from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -340,6 +345,39 @@ describe('storefront catalog (real Postgres)', () => {
       amount: 100,
       currency: 'UAH',
     });
+  });
+
+  it('gives the sitemap the address and languages of every product a customer can see (#801)', async () => {
+    const both = await newProduct(category.men.id, [100], { en: 'Shirt' });
+    const soldOut = await newProduct(category.men.id, [100]);
+    const gone = await newCategory('Зайве', undefined, null);
+    const hidden = [
+      await newProduct(category.men.id, [100], { status: 'draft' }),
+      await newProduct(category.men.id, [100]),
+      await newProduct(category.men.id, [100]),
+      await newProduct(gone.id, [100]),
+    ];
+    const removed = await admin('DELETE', `/admin/products/${hidden[1]?.id ?? ''}?version=1`);
+    expect(removed.statusCode).toBe(204);
+    await database.db
+      .update(productVariants)
+      .set({ deletedAt: new Date() })
+      .where(eq(productVariants.productId, hidden[2]?.id ?? ''));
+    await database.db
+      .update(categoriesTable)
+      .set({ deletedAt: new Date() })
+      .where(eq(categoriesTable.id, gone.id));
+
+    const response = await app.inject({ method: 'GET', url: '/store/product-addresses' });
+    const { items } = storeProductAddressesSchema.parse(response.json());
+
+    expect(items.slice(0, 2)).toEqual([
+      { slug: soldOut.slug, languages: ['uk'] },
+      { slug: both.slug, languages: ['uk', 'en'] },
+    ]);
+    const slugs = items.map((item) => item.slug);
+    for (const product of hidden) expect(slugs).not.toContain(product.slug);
+    expect(items).toHaveLength((await list('limit=1')).total);
   });
 
   it('ignores deleted variants for the price, the price filters and the in-stock flag (#109)', async () => {
@@ -1034,6 +1072,29 @@ describe('storefront catalog (real Postgres)', () => {
       const second = await list(`category=${slug}&limit=2&cursor=${first.nextCursor ?? ''}`);
       expect(second.total).toBe(5);
       expect((await list(`category=${slug}&color=blue&limit=1`)).total).toBe(2);
+    });
+
+    it('leaves drafts and products without variants out of the total, as out of the list (#792)', async () => {
+      const category = await newCategory(unique('Тканини'), undefined, null);
+      const add = async (status: string) => {
+        const response = await admin('POST', '/admin/products', {
+          categoryId: category.id,
+          name: { uk: unique('Тканина') },
+          status,
+          variants: fabric([[[], null]]),
+        });
+        return adminProductSchema.parse(response.json());
+      };
+      const shown = await add('active');
+      await add('draft');
+      const bare = await add('active');
+      await database.db
+        .update(productVariants)
+        .set({ deletedAt: new Date() })
+        .where(eq(productVariants.productId, bare.id));
+      const found = await list(`category=${category.slug}`);
+      expect(found.items.map(({ id }) => id)).toEqual([shown.id]);
+      expect(found.total).toBe(1);
     });
 
     it("counts each option with every filter but its own group's", async () => {

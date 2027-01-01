@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root: docker build -f apps/admin/Dockerfile .
 
-ARG NODE_IMAGE=node:26.13.1-trixie-slim
+ARG NODE_IMAGE=node:26.15.1-trixie-slim
 
 # 1. Keep only the files @shop/admin needs (better layer caching, smaller context).
 FROM ${NODE_IMAGE} AS pruner

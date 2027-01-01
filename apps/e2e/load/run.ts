@@ -131,7 +131,7 @@ async function main(): Promise<boolean> {
         OUT,
         'worker',
         join(api, 'worker.js'),
-        { ...settings, WORKER_PORT: String(PORTS.worker) },
+        { ...settings, PORT: String(PORTS.worker) },
         REPO,
       ),
     );

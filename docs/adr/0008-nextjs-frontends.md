@@ -145,7 +145,9 @@ held for each cached `fetch` on the home page and in the header's menu.
   first visited during the outage, or after a restart, still shows the error page.
 - **The sitemap** (#432, Q13) leaves out what cannot be loaded and logs it: a page missing from it
   for a while is not removed from search results. When no product loads at all it fails, so that
-  crawlers keep the sitemap they have.
+  crawlers keep the sitemap they have. *Amended by #801, 2027-01-01:* the products' addresses come in
+  one answer of their own (`/store/product-addresses`), so they load all or not at all; before, 20,000
+  products took 200 requests and 11 seconds.
 - **Cost:** as many API requests as before, one refresh per page and language in five minutes and
   only when someone comes. The difference is who waits: the first visitor after five minutes waits
   for the API (tens of milliseconds normally; when it hangs, up to 10 seconds on a product page,
