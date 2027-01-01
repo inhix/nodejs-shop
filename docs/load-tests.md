@@ -57,6 +57,34 @@ Not covered:
 Results 1 to 3 are from before #557, which raised searches and filters from 120 to 300 a minute per
 IP. `shared-ip` refuses more than the real shop does, see ADR 0024.
 
+### 4. Speed review, after sale prices and "sold out last": 2027-01-01
+
+`main` at d6882eec, all scenarios except `shared-ip`, one run each. Same computer and settings as below,
+with a few desktop apps open and little free memory. The shop's own worker ran; it stopped at the start
+before, without a word in the report, when another shop used port 3000. 95% of requests answered
+within (ms):
+
+| Request | `mixed` | `mixed` without the answers the storefront keeps | Target |
+|---|---|---|---|
+| Category page: products | 1,191 | 478 | 300 |
+| Category page: filter counts | 173 | 119 | 300 |
+| Filtered products | 1,605 | 364 | 300 |
+| Search results | 584 | 500 | 300 |
+| Category list | 1,324 | (kept) | 300 |
+| Suggestions while typing | 615 | 436 | 300 |
+| Product page | 746 | 408 | 300 |
+| Add to cart | 894 | 555 | 300 |
+| Checkout | 1,347 | 177 | 1,000 |
+
+- `cart` and `checkout` alone meet every target (checkout: 46 ms). `last-item`: one order placed, 99 told
+  it was sold out. No server errors in any scenario.
+- The second column leaves out the category list, popular fabrics and popular searches, which the
+  storefront keeps for five minutes. It is closer to what customers feel.
+- The sale price works out the day in Kyiv again for every variant. Worked out once per query, alone: the
+  category list takes 89 ms instead of 152, the whole catalog by price 173 instead of 285.
+- The search `LOAD-12` weighs on the suggestions: every SKU of this shop starts with `LOAD-`, so its
+  first letters match half the shop (277 ms, other searches 20 to 60).
+
 ### 3. After the review fixes, before and after 7g: 2026-12-25
 
 `main` at 5c5ba38a, all scenarios, then the suggestions fix of #548 at 33ee8277, only `mixed` and
