@@ -179,3 +179,10 @@ of 2400 px, or its own size between 1200 and 2400.
 simply larger than the area it scrolls in, so a finger, the wheel and the arrow keys move it as the browser
 does. The large copy loads only when the view is opened. Pinching is never the only way: a click and the
 buttons zoom too (WCAG 2.5.1).
+
+### 2027-01-01: the first photos load at once (#795)
+
+The first four photos of the home page's "Новинки" and of a product list load at once with high priority; the
+others stay lazy. Measured on a simulated slow phone (processor 4× slower, 1.6 Mbit/s), median of 4: every
+photo on the first screen is there after 1.9 s instead of 3.0 on the home page, and after 3.4 s instead of 3.9
+in a list; the text comes 0.1 to 0.3 s later. With two photos it was 2.6 s and 3.9 s.

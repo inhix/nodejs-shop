@@ -14,7 +14,14 @@ const DRAWN_WIDTH = '(min-width: 1280px) 160px, (min-width: 768px) 16vw, 40vw';
  * A product in the home page's "Новинки" (#353): a square image with the name and the price
  * under it, no frame, as in E1. The image's alt text is empty: the link reads the name.
  */
-export function CaptionCard({ product }: { product: ProductSummary }) {
+export function CaptionCard({
+  product,
+  eager = false,
+}: {
+  product: ProductSummary;
+  /** Among the first ones of the page: its photo loads at once (`FIRST_PHOTOS`). */
+  eager?: boolean;
+}) {
   const t = useTranslations('Catalog.product');
   const locale = useLocale();
   return (
@@ -30,6 +37,7 @@ export function CaptionCard({ product }: { product: ProductSummary }) {
             copies={product.image.copies}
             alt=""
             drawnWidth={DRAWN_WIDTH}
+            eager={eager}
             {...(!product.inStock && { className: SOLD_OUT_PHOTO })}
           />
         )}
