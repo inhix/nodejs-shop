@@ -46,7 +46,7 @@ services:
 
   seaweedfs:
     # S3-compatible stand-in for S3 (ADR 0015). Exact release; Testcontainers reads this tag.
-    image: chrislusf/seaweedfs:4.55
+    image: chrislusf/seaweedfs:4.59
     # s3.json lets anyone read objects in `shop-media` (not list or write), so the storefront
     # can show images, as CloudFront will in AWS. Testcontainers uses the same file.
     command: ['server', '-s3', '-dir=/data', '-s3.config=/etc/seaweedfs/s3.json']
@@ -71,7 +71,7 @@ services:
   mailpit:
     # Catches every email in development (ADR 0023); production sends through SES. The version
     # read in docs/vendor/mailpit/send-api.md. UI and HTTP send API on 8025, this machine only.
-    image: axllent/mailpit:v1.34.1
+    image: axllent/mailpit:v1.35.1
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
     restart: unless-stopped
