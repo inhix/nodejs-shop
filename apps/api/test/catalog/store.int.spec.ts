@@ -9,6 +9,7 @@ import {
   productDetailSchema,
   sessionSchema,
   storeCategoryListSchema,
+  storeProductAddressesSchema,
   storeProductFacetsSchema,
   storeProductListSchema,
 } from '@shop/contracts';
@@ -344,6 +345,39 @@ describe('storefront catalog (real Postgres)', () => {
       amount: 100,
       currency: 'UAH',
     });
+  });
+
+  it('gives the sitemap the address and languages of every product a customer can see (#801)', async () => {
+    const both = await newProduct(category.men.id, [100], { en: 'Shirt' });
+    const soldOut = await newProduct(category.men.id, [100]);
+    const gone = await newCategory('Зайве', undefined, null);
+    const hidden = [
+      await newProduct(category.men.id, [100], { status: 'draft' }),
+      await newProduct(category.men.id, [100]),
+      await newProduct(category.men.id, [100]),
+      await newProduct(gone.id, [100]),
+    ];
+    const removed = await admin('DELETE', `/admin/products/${hidden[1]?.id ?? ''}?version=1`);
+    expect(removed.statusCode).toBe(204);
+    await database.db
+      .update(productVariants)
+      .set({ deletedAt: new Date() })
+      .where(eq(productVariants.productId, hidden[2]?.id ?? ''));
+    await database.db
+      .update(categoriesTable)
+      .set({ deletedAt: new Date() })
+      .where(eq(categoriesTable.id, gone.id));
+
+    const response = await app.inject({ method: 'GET', url: '/store/product-addresses' });
+    const { items } = storeProductAddressesSchema.parse(response.json());
+
+    expect(items.slice(0, 2)).toEqual([
+      { slug: soldOut.slug, languages: ['uk'] },
+      { slug: both.slug, languages: ['uk', 'en'] },
+    ]);
+    const slugs = items.map((item) => item.slug);
+    for (const product of hidden) expect(slugs).not.toContain(product.slug);
+    expect(items).toHaveLength((await list('limit=1')).total);
   });
 
   it('ignores deleted variants for the price, the price filters and the in-stock flag (#109)', async () => {

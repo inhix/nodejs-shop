@@ -10,6 +10,7 @@ import {
   localizedTextSchema,
   MAX_KOPIYKAS,
   MAX_POPULAR_FABRICS,
+  MAX_PRODUCT_ADDRESSES,
   MAX_SUGGESTED_CATEGORIES,
   MAX_SUGGESTED_PRODUCTS,
   MEASURES,
@@ -35,6 +36,7 @@ import type {
   Measure,
   StoreCategoryList,
   StorePopularFabrics,
+  StoreProductAddresses,
   StoreProductFacets,
   StoreProductFacetsQuery,
   StoreProductList,
@@ -467,6 +469,22 @@ export class StoreCatalogService {
       ) AS active
     `);
     return storeSalesSchema.parse(result.rows[0]);
+  }
+
+  /** The address of every product customers can see, sold out or not, newest first (#801). */
+  async productAddresses(): Promise<StoreProductAddresses> {
+    const result = await this.db.execute(sql`
+      SELECT p.slug, p.name FROM products p
+      JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+      WHERE p.status = 'active' AND p.deleted_at IS NULL AND EXISTS (
+        SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.deleted_at IS NULL
+      )
+      ORDER BY p.id DESC LIMIT ${MAX_PRODUCT_ADDRESSES}
+    `);
+    const rows = z
+      .array(z.object({ slug: z.string(), name: localizedTextSchema }))
+      .parse(result.rows);
+    return { items: rows.map(({ slug, name }) => ({ slug, languages: languagesOf(name) })) };
   }
 
   /** "Популярні тканини" (ADR 0036): bought by the most customers first, only what is in stock. */
