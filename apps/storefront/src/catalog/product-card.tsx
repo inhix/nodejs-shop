@@ -24,10 +24,13 @@ const DRAWN_WIDTH = '(min-width: 1280px) 290px, (min-width: 768px) 33vw, 50vw';
 export function ProductCard({
   product,
   heading: Heading = 'h2',
+  eager = false,
 }: {
   product: ProductSummary;
   /** `h3` under a section's own heading, as on a product page (#383). */
   heading?: 'h2' | 'h3';
+  /** Among the first ones of the page: its photo loads at once (`FIRST_PHOTOS`). */
+  eager?: boolean;
 }) {
   const t = useTranslations('Catalog.product');
   const tFabric = useTranslations('Fabric');
@@ -50,6 +53,7 @@ export function ProductCard({
             copies={product.image.copies}
             alt=""
             drawnWidth={DRAWN_WIDTH}
+            eager={eager}
             {...(!product.inStock && { className: SOLD_OUT_PHOTO })}
           />
         )}

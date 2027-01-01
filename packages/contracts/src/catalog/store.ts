@@ -255,6 +255,24 @@ export const storeSalesSchema = z.object({ active: z.boolean() }).meta({ id: 'St
 
 export type StoreSales = z.infer<typeof storeSalesSchema>;
 
+/** One sitemap file holds at most this many addresses. */
+export const MAX_PRODUCT_ADDRESSES = 50_000;
+
+/** `GET /store/product-addresses`: what the sitemap needs of every product, and no more (#801). */
+export const storeProductAddressesSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({ slug: slugSchema, languages: productSummarySchema.shape.languages })
+          .meta({ id: 'StoreProductAddress' }),
+      )
+      .max(MAX_PRODUCT_ADDRESSES),
+  })
+  .meta({ id: 'StoreProductAddresses' });
+
+export type StoreProductAddresses = z.infer<typeof storeProductAddressesSchema>;
+
 export const storePopularFabricsSchema = z
   .object({ items: z.array(productSummarySchema).max(MAX_POPULAR_FABRICS) })
   .meta({ id: 'StorePopularFabrics' });

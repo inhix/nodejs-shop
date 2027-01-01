@@ -585,6 +585,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/product-addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The address and languages of every product, for the sitemap */
+        get: operations["listStoreProductAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/popular-fabrics": {
         parameters: {
             query?: never;
@@ -3458,6 +3475,13 @@ export interface components {
         };
         StoreSales: {
             active: boolean;
+        };
+        StoreProductAddresses: {
+            items: components["schemas"]["StoreProductAddress"][];
+        };
+        StoreProductAddress: {
+            slug: components["schemas"]["Slug"];
+            languages: components["schemas"]["Locale"][];
         };
         StorePopularFabrics: {
             items: components["schemas"]["ProductSummary"][];
@@ -6637,6 +6661,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoreSales"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listStoreProductAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All products customers can see, the newest first; at most 50,000. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreProductAddresses"];
                 };
             };
             /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */

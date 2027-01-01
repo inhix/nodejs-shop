@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
+import { FIRST_PHOTOS } from '../images/first-photos';
 import type { CatalogQuery } from './catalog-params';
 import { CATALOG_PAGE_SIZE } from './page-size';
 import { appendProducts } from './append-products';
@@ -76,9 +77,9 @@ export function ProductGrid({
   return (
     <div className="flex flex-col items-center gap-6">
       <ul ref={list} className="grid w-full grid-cols-2 gap-4 max-md:gap-2.5 md:grid-cols-3">
-        {items.map((product) => (
+        {items.map((product, index) => (
           <li key={product.id}>
-            <ProductCard product={product} />
+            <ProductCard product={product} eager={index < FIRST_PHOTOS} />
           </li>
         ))}
       </ul>

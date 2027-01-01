@@ -3678,6 +3678,69 @@
         }
       }
     },
+    "/store/product-addresses": {
+      "get": {
+        "operationId": "listStoreProductAddresses",
+        "tags": [
+          "store"
+        ],
+        "summary": "The address and languages of every product, for the sitemap",
+        "responses": {
+          "200": {
+            "description": "All products customers can see, the newest first; at most 50,000.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreProductAddresses"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/popular-fabrics": {
       "get": {
         "operationId": "listStorePopularFabrics",
@@ -24167,6 +24230,41 @@
         },
         "required": [
           "active"
+        ],
+        "additionalProperties": false
+      },
+      "StoreProductAddresses": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 50000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreProductAddress"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "StoreProductAddress": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "languages"
         ],
         "additionalProperties": false
       },

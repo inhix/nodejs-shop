@@ -3,6 +3,7 @@ import { buttonVariants, cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
+import { FIRST_PHOTOS } from '../images/first-photos';
 import { CaptionCard } from './caption-card';
 
 /** What buying fabric here is like (#344, #388), and where each fact leads. */
@@ -131,9 +132,9 @@ export function HomeHero({
             </Link>
           </div>
           <ul className="grid grid-cols-6 gap-x-3.5 gap-y-4 max-md:auto-cols-[40%] max-md:grid-flow-col max-md:grid-cols-none max-md:overflow-x-auto max-md:pb-1.5 xl:grid-cols-3">
-            {newest.map((product) => (
+            {newest.map((product, index) => (
               <li key={product.id} className="min-w-0">
-                <CaptionCard product={product} />
+                <CaptionCard product={product} eager={index < FIRST_PHOTOS} />
               </li>
             ))}
           </ul>
