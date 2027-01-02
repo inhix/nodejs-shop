@@ -17,6 +17,8 @@ import { AdminInfoLineController, StoreInfoLineController } from './info-line.co
 import { InfoLineService, SHOP_URL } from './info-line.service.js';
 import { AdminLanguagesController, StoreLanguagesController } from './languages.controller.js';
 import { LanguagesService } from './languages.service.js';
+import { AdminOpeningHoursController } from './opening-hours.controller.js';
+import { OpeningHoursService } from './opening-hours.service.js';
 import { PageVersionsService } from './page-versions.service.js';
 import { AdminPagesController, StorePagesController } from './pages.controller.js';
 import { SettingsStore } from './settings-store.js';
@@ -38,6 +40,7 @@ export class SettingsModule {
         StoreContactDetailsController,
         AdminInfoLineController,
         StoreInfoLineController,
+        AdminOpeningHoursController,
         AdminPagesController,
         StorePagesController,
       ],
@@ -47,6 +50,7 @@ export class SettingsModule {
         LanguagesService,
         ContactDetailsService,
         InfoLineService,
+        OpeningHoursService,
         PageVersionsService,
         StartTextsReader,
         { provide: SHOP_URL, useValue: config.STOREFRONT_URL },

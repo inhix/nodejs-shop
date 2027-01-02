@@ -1,0 +1,2 @@
+ALTER TABLE "shop_settings" DROP CONSTRAINT "shop_settings_key_valid";--> statement-breakpoint
+ALTER TABLE "shop_settings" ADD CONSTRAINT "shop_settings_key_valid" CHECK ("shop_settings"."key" IN ('contact_links', 'languages_off', 'contact_details', 'info_line', 'opening_hours'));

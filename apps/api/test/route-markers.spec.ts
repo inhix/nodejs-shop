@@ -287,6 +287,8 @@ describe('route markers', () => {
       'StorePagesController.page': 'public',
       'AdminLanguagesController.get': 'settings:write',
       'AdminLanguagesController.save': 'settings:write',
+      'AdminOpeningHoursController.get': 'settings:write',
+      'AdminOpeningHoursController.save': 'settings:write',
       'StoreLanguagesController.get': 'public',
       'StoreSupportController.send': 'public',
       'AdminOrdersController.get': 'orders:read',
