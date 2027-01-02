@@ -46,6 +46,8 @@ export * from './settings/languages.js';
 export * from './settings/pages.js';
 export * from './support/support-messages.js';
 export * from './feedback/reviews.js';
+export * from './feedback/store-reviews.js';
+export * from './feedback/admin-reviews.js';
 export * from './cart/cart.js';
 export * from './inventory/stock.js';
 export * from './users/users.js';

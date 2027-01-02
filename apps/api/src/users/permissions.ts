@@ -23,6 +23,8 @@ export const PERMISSIONS = [
   'orders:write',
   /** See, create, edit and retire discount codes (#271). */
   'discounts:write',
+  /** Check reviews of products and answer them (#822). */
+  'feedback:moderate',
   /** See what the shop sells for: today's sales and the reports (#493). Administrators only. */
   'reports:read',
   /** Change what the whole shop shows: social media and messenger links (#685). Administrators only. */
@@ -49,6 +51,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'orders:write',
     // Running promotions is part of running the shop (#271, decision 7).
     'discounts:write',
+    'feedback:moderate',
     'assistant:use',
   ],
   admin: PERMISSIONS,

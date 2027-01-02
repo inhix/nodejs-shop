@@ -8,6 +8,8 @@ import {
   photoFileSchema,
   reviewRequestSchema,
   storeProductParamsSchema,
+  storeReviewListQuerySchema,
+  storeReviewListSchema,
   uploadedReviewPhotoSchema,
 } from '@shop/contracts';
 import type {
@@ -16,6 +18,8 @@ import type {
   OrderReviews,
   ReviewRequest,
   StoreProductParams,
+  StoreReviewList,
+  StoreReviewListQuery,
   UploadedReviewPhoto,
 } from '@shop/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -31,6 +35,7 @@ import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
 import { ownerOf } from '../orders/orders.service.js';
 import { secretTokenFrom } from '../platform/secret-token.js';
 import { PrivatePhotos } from '../platform/storage/private-photos.js';
+import { PublicReviews } from './public-reviews.service.js';
 import { PurchaseProof } from './purchase-proof.service.js';
 import { REVIEW_FOLDER } from './review-photo-files.js';
 import { ReviewsService } from './reviews.service.js';
@@ -41,10 +46,20 @@ import { ReviewsService } from './reviews.service.js';
 export class StoreReviewsController {
   constructor(
     @Inject(ReviewsService) private readonly reviews: ReviewsService,
+    @Inject(PublicReviews) private readonly shown: PublicReviews,
     @Inject(PurchaseProof) private readonly proof: PurchaseProof,
     @Inject(PrivatePhotos) private readonly photos: PrivatePhotos,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
+
+  @Get('products/:slug/reviews')
+  @ResponseSchema(storeReviewListSchema)
+  list(
+    @ValidParams(storeProductParamsSchema) { slug }: StoreProductParams,
+    @ValidQuery(storeReviewListQuerySchema) query: StoreReviewListQuery,
+  ): Promise<StoreReviewList> {
+    return this.shown.list(slug, query);
+  }
 
   /** The body is the file. Its key is all the sender gets: the photo itself is shown to nobody. */
   @Post('review-photos')

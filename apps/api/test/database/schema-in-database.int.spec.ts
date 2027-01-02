@@ -26,6 +26,7 @@ const OTHER_PRIMARY_KEYS: Readonly<Record<string, string>> = {
   product_details: 'one row per product, keyed by product_id (ADR 0033)',
   product_old_slugs: 'one row per former address, keyed by it (#626)',
   product_popularity: 'one row per fabric sold (ADR 0036)',
+  product_ratings: 'one row per reviewed product (ADR 0059)',
   search_counts: 'one row per day, language and text, with no time of day (ADR 0035)',
   stock_levels: 'one row per variant, keyed by variant_id',
 };

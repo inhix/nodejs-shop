@@ -49,6 +49,7 @@ export const MODULE_TABLES = {
     'product_images',
     'product_old_slugs',
     'product_popularity',
+    'product_ratings',
     'product_variants',
     'products',
     'search_counts',
