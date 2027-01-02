@@ -1,0 +1,1 @@
+ALTER TABLE "photo_sizes" ADD COLUMN "email_copy" boolean DEFAULT false NOT NULL;

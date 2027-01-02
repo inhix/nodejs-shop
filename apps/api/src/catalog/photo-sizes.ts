@@ -22,9 +22,16 @@ const LARGEST_IN_FRAME = Math.max(...PHOTO_WIDTHS);
 export const LARGE_PHOTO_WIDTH = 2400;
 
 /** Raised when the sizes change: the job then makes those of every older photo again. */
-export const PHOTO_SIZES_VERSION = 2;
+export const PHOTO_SIZES_VERSION = 3;
 
 export const PHOTO_SIZE_TYPE = 'image/webp';
+
+/**
+ * The side of the square copy of a product's photo for emails (ADR 0062), shown at 64 px. A JPEG,
+ * because Outlook on Windows shows no WebP; cut to a square here, because mail programs cannot.
+ */
+export const EMAIL_PHOTO_SIDE = 160;
+const EMAIL_PHOTO_TYPE = 'image/jpeg';
 
 /**
  * As much as phones make: a 50 MP one's photo is 8160 × 6144. A progressive JPEG or an interlaced PNG is opened whole: at this size the
@@ -51,9 +58,14 @@ export function photoSizeKey(originalKey: string, width: number): string {
   return `${originalKey.slice(0, originalKey.lastIndexOf('.'))}-${String(width)}.webp`;
 }
 
+/** `products/{productId}/{imageKeyId}-email.jpg`, beside the original. */
+export function emailPhotoKey(originalKey: string): string {
+  return `${originalKey.slice(0, originalKey.lastIndexOf('.'))}-email.jpg`;
+}
+
 /** The keys the original of this file may have; none when the file is not a smaller copy. */
 export function originalKeysOf(sizeKey: string): string[] {
-  const start = /^(.+)-\d+\.webp$/.exec(sizeKey)?.[1];
+  const start = /^(.+)-(?:\d+\.webp|email\.jpg)$/.exec(sizeKey)?.[1];
   // A key's own ID also has hyphens and digits, so what is left must still be a whole ID.
   if (start === undefined || !/\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(start)) return [];
   return ['jpg', 'png', 'webp'].map((extension) => `${start}.${extension}`);
@@ -101,6 +113,25 @@ export async function makePhotoSizes(original: Uint8Array, large = false): Promi
   }
 }
 
+/**
+ * The square copy for emails, on white where the photo is transparent. Made from one of the copies:
+ * opening a photo of 50 MP once more would take seconds and hundreds of megabytes.
+ */
+export async function makeEmailPhoto(sizes: readonly PhotoSize[]): Promise<Uint8Array> {
+  const source = sizes.find(({ width }) => width >= 2 * EMAIL_PHOTO_SIDE) ?? sizes.at(-1);
+  const { default: sharp } = await import('sharp');
+  try {
+    return await sharp(source?.content)
+      .resize({ width: EMAIL_PHOTO_SIDE, height: EMAIL_PHOTO_SIDE, fit: 'cover' })
+      .flatten({ background: '#ffffff' })
+      .keepIccProfile()
+      .jpeg({ quality: QUALITY })
+      .toBuffer();
+  } catch (error) {
+    throw new UnreadablePhotoError(error);
+  }
+}
+
 /** Every photo's key and the time it was added, of products (deleted ones too) and categories. */
 export function photoKeys(db: DbExecutor) {
   return db
@@ -135,8 +166,12 @@ export async function forgetPhotoSizes(db: DbExecutor, originalKey: string): Pro
   const [row] = await db
     .delete(photoSizes)
     .where(eq(photoSizes.originalKey, originalKey))
-    .returning({ widths: photoSizes.widths });
-  return (row?.widths ?? []).map((width) => photoSizeKey(originalKey, width));
+    .returning({ widths: photoSizes.widths, emailCopy: photoSizes.emailCopy });
+  if (row === undefined) return [];
+  return [
+    ...row.widths.map((width) => photoSizeKey(originalKey, width)),
+    ...(row.emailCopy ? [emailPhotoKey(originalKey)] : []),
+  ];
 }
 
 /** A photo whose sizes are to be made again: what was made is complete, but an older set. */
@@ -169,15 +204,20 @@ export async function storePhotoSizes(
 ): Promise<void> {
   const original = await storage.read(originalKey);
   if (original === undefined) throw new UnreadablePhotoError('there is no such file');
-  const sizes = await makePhotoSizes(original, originalKey.startsWith('products/'));
+  const ofProduct = originalKey.startsWith('products/');
+  const sizes = await makePhotoSizes(original, ofProduct);
   for (const { width, content } of sizes) {
     await storage.write(photoSizeKey(originalKey, width), content, PHOTO_SIZE_TYPE);
+  }
+  if (ofProduct) {
+    await storage.write(emailPhotoKey(originalKey), await makeEmailPhoto(sizes), EMAIL_PHOTO_TYPE);
   }
   // Last: a row promises that the files are there.
   await recordPhotoSizes(
     db,
     originalKey,
     sizes.map(({ width }) => width),
+    ofProduct,
   );
 }
 
@@ -207,10 +247,11 @@ async function recordPhotoSizes(
   db: DbExecutor,
   originalKey: string,
   widths: number[],
+  emailCopy: boolean,
 ): Promise<void> {
   await db
     .update(photoSizes)
-    .set({ widths, startedAt: null })
+    .set({ widths, emailCopy, startedAt: null })
     .where(eq(photoSizes.originalKey, originalKey));
 }
 

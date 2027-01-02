@@ -2,6 +2,8 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
 import {
+  emailPhotoKey,
+  makeEmailPhoto,
   makePhotoSizes,
   originalKeysOf,
   photoSizeKey,
@@ -29,6 +31,12 @@ describe('photo size keys', () => {
   it('stand beside the original and lead back to it', () => {
     const key = photoSizeKey(ORIGINAL, 400);
     expect(key).toBe(ORIGINAL.replace('.jpg', '-400.webp'));
+    expect(originalKeysOf(key)).toContain(ORIGINAL);
+  });
+
+  it('the one for emails does too', () => {
+    const key = emailPhotoKey(ORIGINAL);
+    expect(key).toBe(ORIGINAL.replace('.jpg', '-email.jpg'));
     expect(originalKeysOf(key)).toContain(ORIGINAL);
   });
 
@@ -112,5 +120,32 @@ describe('makePhotoSizes', () => {
     for (const file of [whole.subarray(0, 1000), Buffer.from('not a photo'), huge]) {
       await expect(makePhotoSizes(file)).rejects.toThrow(UnreadablePhotoError);
     }
+  });
+});
+
+describe('makeEmailPhoto (ADR 0062)', () => {
+  it('makes a small square JPEG, also of a photo smaller than that', async () => {
+    for (const [width, height] of [
+      [3000, 2000],
+      [90, 300],
+    ] as const) {
+      const sizes = await makePhotoSizes(await photo(width, height).jpeg().toBuffer());
+      const made = await makeEmailPhoto(sizes);
+      const { format, width: w, height: h } = await sharp(made).metadata();
+      expect([format, w, h]).toEqual(['jpeg', 160, 160]);
+      expect(made.byteLength).toBeLessThan(20_000);
+    }
+  });
+
+  it('puts a transparent photo on white', async () => {
+    const clear = { r: 0, g: 0, b: 0, alpha: 0 };
+    const original = await sharp({
+      create: { width: 500, height: 500, channels: 4, background: clear },
+    })
+      .png()
+      .toBuffer();
+    const made = await makeEmailPhoto(await makePhotoSizes(original));
+    const { channels } = await sharp(made).stats();
+    expect(channels.map(({ min }) => min)).toEqual([255, 255, 255]);
   });
 });

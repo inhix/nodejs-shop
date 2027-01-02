@@ -11,6 +11,7 @@ export type ExcessCause = 'duplicate' | 'cancelled' | 'cod' | 'other';
 
 /** What an order update says in one language. Amounts come formatted. */
 export interface OrderUpdateTexts {
+  readonly items: string;
   readonly view: string;
   readonly guestNoToken: string;
   readonly thanks: string;
@@ -34,6 +35,7 @@ export interface OrderUpdateTexts {
 }
 
 const uk: OrderUpdateTexts = {
+  items: 'Товари',
   view: 'Переглянути замовлення',
   guestNoToken:
     'Відкрийте посилання в тому браузері, де ви оформили замовлення, або напишіть нам у відповідь на цей лист.',
@@ -102,6 +104,7 @@ const uk: OrderUpdateTexts = {
 };
 
 const en: OrderUpdateTexts = {
+  items: 'Items',
   view: 'View your order',
   guestNoToken:
     'Open the link in the browser you ordered from, or reply to this email and we will help.',
@@ -171,6 +174,7 @@ const en: OrderUpdateTexts = {
 };
 
 const ru: OrderUpdateTexts = {
+  items: 'Товары',
   view: 'Посмотреть заказ',
   guestNoToken:
     'Откройте ссылку в том браузере, где вы оформили заказ, или напишите нам в ответ на это письмо.',

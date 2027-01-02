@@ -46,6 +46,7 @@ const order: Order = {
 
 const input = {
   frame: TEST_FRAME,
+  photos: new Map<string, string>(),
   order,
   locale: 'uk' as const,
   firstName: 'Олена',
@@ -204,5 +205,17 @@ describe('order confirmation email (#263)', () => {
     );
     expect(formatLineQuantity('length', 10, 'uk')).toBe('1 м');
     expect(formatLineQuantity('piece', 3, 'en')).toBe('× 3');
+  });
+
+  it('shows the photo of a product that has one, and lists the others without', () => {
+    const url = 'https://media.example/a"b-email.jpg';
+    const email = renderOrderPlaced({
+      ...input,
+      photos: new Map([['01a27d00-0000-7000-8000-000000000002', url]]),
+    });
+    expect(email.html).toContain(`<img src="${escapeHtml(url)}" alt="" width="64" height="64"`);
+    expect(email.html).not.toContain(url);
+    expect(email.text).toBe(renderOrderPlaced(input).text);
+    expect(renderOrderPlaced(input).html).not.toContain('width="64"');
   });
 });

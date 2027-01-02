@@ -1,7 +1,7 @@
-import { lineName } from '../../orders/line-name.js';
 import type { OrderEmailContext } from '../order-emails.service.js';
-import { formatKyivTime, formatLineQuantity, formatMoney, greeting } from './format.js';
+import { formatKyivTime, formatMoney, greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { orderLines } from './order-lines.js';
 import { button, customerEmail, paragraph, rows, smallPrint } from './layout.js';
 
 export type OrderPlacedInput = OrderEmailContext;
@@ -82,9 +82,10 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const delivery =
     order.delivery === null ? null : `${order.delivery.name}, ${order.delivery.city}`;
 
-  const items = order.items.map((item) => ({
-    label: `${lineName(item, locale)} ${formatLineQuantity(item.measure, item.quantity, locale)}`,
-    value: money(item.lineTotal),
+  const items = orderLines(input).map(({ label, photo, total }) => ({
+    label,
+    photo,
+    value: money(total),
   }));
   const hello = greeting(locale, input.firstName);
   const note = input.customerNote === null ? null : `${t.note}: ${input.customerNote}`;
@@ -117,14 +118,14 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
       paragraph(payment),
       button(input.orderUrl, t.view),
       ...(input.guestWithoutToken ? [smallPrint(t.guestNoToken)] : []),
-      rows([
-        ...items,
-        ...totals.map(([label, value], index) => ({
+      rows(items, false),
+      rows(
+        totals.map(([label, value], index) => ({
           label,
           value,
           strong: index === totals.length - 1,
         })),
-      ]),
+      ),
       ...(where === null ? [] : [paragraph(where)]),
       ...(note === null ? [] : [paragraph(note)]),
       paragraph(t.thanks),

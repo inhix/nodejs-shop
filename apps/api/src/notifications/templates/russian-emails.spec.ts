@@ -70,6 +70,7 @@ function order(locale: Locale): OrderEmailContext {
   };
   return {
     frame,
+    photos: new Map<string, string>(),
     order: view,
     locale,
     firstName: 'Ann',

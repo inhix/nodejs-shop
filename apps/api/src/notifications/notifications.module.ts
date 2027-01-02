@@ -4,6 +4,7 @@ import type { DynamicModule } from '@nestjs/common';
 
 import { DEFAULT_SHOP_NAME } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
+import { EmailPhotosReader } from '../catalog/email-photos.reader.js';
 import { BackInStockModule } from '../catalog/back-in-stock.module.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { awsTimeouts } from '../platform/aws-timeouts.js';
@@ -140,6 +141,7 @@ export class NotificationsJobsModule {
       providers: [
         ...EVENT_EMAIL_JOBS,
         EmailFrames,
+        EmailPhotosReader,
         EmailService,
         OrderEmails,
         StaffAlerts,

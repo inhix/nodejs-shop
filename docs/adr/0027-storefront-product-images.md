@@ -186,3 +186,8 @@ The first four photos of the home page's "Новинки" and of a product list 
 others stay lazy. Measured on a simulated slow phone (processor 4× slower, 1.6 Mbit/s), median of 4: every
 photo on the first screen is there after 1.9 s instead of 3.0 on the home page, and after 3.4 s instead of 3.9
 in a list; the text comes 0.1 to 0.3 s later. With two photos it was 2.6 s and 3.9 s.
+
+### 2027-01-02: a copy for emails (#821)
+
+A product's photo also gets a square JPEG of 160 px, `{uuid}-email.jpg`, for emails about orders
+([ADR 0062](0062-design-of-customer-emails.md)). `photo_sizes.email_copy` says whether it is there.

@@ -56,6 +56,7 @@ const order: Order = {
 
 const uk: OrderEmailContext = {
   frame: TEST_FRAME,
+  photos: new Map<string, string>(),
   order,
   locale: 'uk',
   firstName: 'Олена',
@@ -72,6 +73,21 @@ function refundPending(context: OrderEmailContext): OrderEmailContext {
 const total = formatMoney(90_000, 'UAH', 'uk');
 
 describe('order update emails (#265)', () => {
+  it('lists what was ordered with its photo, without prices', () => {
+    const photos = new Map([
+      ['01a27d00-0000-7000-8000-000000000002', 'https://media.example/a-email.jpg'],
+    ]);
+    const email = renderOrderShipped({ ...uk, photos }, null);
+    expect(email.text).toContain('Товари:\n- Кеди × 1\n');
+    expect(email.html).toContain('<img src="https://media.example/a-email.jpg"');
+    expect(email.html).toContain('>Кеди × 1</td>');
+    expect(email.text).not.toContain(total);
+    expect(renderOrderShipped(en, null).text).toContain('Items:\n- Кеди × 1');
+    // An excess payment is not about the goods.
+    const excess = renderExcessPayment({ ...uk, photos }, { amount: 90_000, reason: 'duplicate' });
+    expect(`${excess.text}${excess.html}`).not.toContain('Кеди');
+  });
+
   it('payment received: the amount, and the fiscal receipt comes separately', () => {
     const email = renderOrderPaid(uk);
     expect(email.subject).toBe('Оплату замовлення №100123 отримано');
