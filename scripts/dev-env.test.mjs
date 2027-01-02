@@ -38,6 +38,7 @@ await test('points the API’s own links at a moved slot, unless the shell sets 
     ...devAppEnv(ports),
     PUBLIC_API_URL: `http://127.0.0.1:${String(ports.api)}`,
     STOREFRONT_URL: `http://127.0.0.1:${String(ports.storefront)}`,
+    ADMIN_URL: `http://127.0.0.1:${String(ports.admin)}`,
   });
   const tunnel = devAppEnv(ports, {
     moved: true,

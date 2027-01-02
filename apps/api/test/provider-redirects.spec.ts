@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { CheckboxProvider } from '../src/fiscalization/checkbox/checkbox.provider.js';
+import { TelegramMessenger } from '../src/notifications/telegram/telegram-messenger.js';
 import { LiqpayProvider } from '../src/payments/liqpay/liqpay.provider.js';
 import { MonobankProvider } from '../src/payments/monobank/monobank.provider.js';
 import { NovaPoshtaProvider } from '../src/shipping/nova-poshta/nova-poshta.provider.js';
@@ -80,6 +81,16 @@ describe('provider calls and redirects', () => {
       'Nova Poshta: the outcome is unknown',
       () => novaPoshta().listPoints(1),
       { outcomeUnknown: true },
+    ],
+    [
+      'Telegram, whose token is in the address',
+      () =>
+        new TelegramMessenger({ baseUrl, token: '1:token' }, -1).send({
+          text: 'text',
+          link: null,
+          silent: false,
+        }),
+      { retryable: true },
     ],
   ])('%s', async (_name, call, failure) => {
     await expect(call()).rejects.toMatchObject(failure);

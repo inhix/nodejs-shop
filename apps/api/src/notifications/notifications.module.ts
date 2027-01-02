@@ -1,5 +1,5 @@
 import { SESv2Client } from '@aws-sdk/client-sesv2';
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
 import { DEFAULT_SHOP_NAME } from '../config/config.js';
@@ -51,7 +51,17 @@ import {
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from './staff-alerts.job.js';
+import {
+  ADMIN_URL,
+  StaffGroup,
+  SupportReminderAlertJob,
+  SupportReminderEmailJob,
+  SupportRequestAlertJob,
+} from './support-alerts.job.js';
 import { SupportMessageEmailJob } from './support-message-email.job.js';
+import { STAFF_MESSENGER } from './staff-messenger.js';
+import type { StaffMessenger } from './staff-messenger.js';
+import { TelegramMessenger } from './telegram/telegram-messenger.js';
 import { StaffAlerts } from './staff-alerts.service.js';
 import { SesEmailSender } from './senders/ses-email-sender.js';
 
@@ -69,6 +79,20 @@ export function emailSender(config: AppConfig): EmailSender | undefined {
     return new SesEmailSender(client, config.SES_CONFIGURATION_SET);
   }
   return undefined;
+}
+
+/** The staff's Telegram group (ADR 0057), or undefined while it is not set up. */
+export function staffMessenger(config: AppConfig): StaffMessenger | undefined {
+  const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_STAFF_CHAT_ID: chatId } = config;
+  if (token === undefined) return undefined;
+  if (chatId === undefined) {
+    // Not an error: the token is needed first, to find the group (docs/runbooks/telegram-alerts.md).
+    new Logger(TelegramMessenger.name).warn(
+      'Telegram alerts are off: TELEGRAM_STAFF_CHAT_ID is not set',
+    );
+    return undefined;
+  }
+  return new TelegramMessenger({ baseUrl: config.TELEGRAM_API_URL, token }, chatId);
 }
 
 export function emailSettings(config: AppConfig): EmailSettings | undefined {
@@ -119,10 +143,11 @@ const EVENT_EMAIL_JOBS = [
   SecondFactorLimitAlertJob,
   StaffPasswordAlertJob,
   SupportMessageEmailJob,
+  SupportReminderEmailJob,
   BackInStockEmailJob,
 ];
 
-/** Email for the worker process (ADR 0023): the sender and the order emails. */
+/** Email for the worker process (ADR 0023), and alerts to the staff's group (ADR 0057). */
 @Module({})
 export class NotificationsJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
@@ -136,6 +161,11 @@ export class NotificationsJobsModule {
         StaffAlerts,
         LateEmailsJob,
         EmailRetentionJob,
+        StaffGroup,
+        SupportRequestAlertJob,
+        SupportReminderAlertJob,
+        { provide: STAFF_MESSENGER, useFactory: () => staffMessenger(config) },
+        { provide: ADMIN_URL, useValue: config.ADMIN_URL },
         {
           provide: EMAIL_JOBS,
           inject: [...EVENT_EMAIL_JOBS],
@@ -148,7 +178,13 @@ export class NotificationsJobsModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
-      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob, EmailRetentionJob],
+      exports: [
+        ...EVENT_EMAIL_JOBS,
+        LateEmailsJob,
+        EmailRetentionJob,
+        SupportRequestAlertJob,
+        SupportReminderAlertJob,
+      ],
     };
   }
 }

@@ -171,6 +171,9 @@ describe('production guards (#185 J2)', () => {
     ['ANTHROPIC_API_URL', 'http://127.0.0.1:3011'],
     ['ANTHROPIC_API_URL', 'https://api.anthropic.com.example.com'],
     ['GITHUB_API_URL', 'http://127.0.0.1:3012'],
+    ['TELEGRAM_API_URL', 'http://127.0.0.1:3014'],
+    ['ADMIN_URL', 'http://admin.example.ua'],
+    ['ADMIN_URL', 'https://127.0.0.1:3002'],
     ['CHECKBOX_API_URL', 'https://api.checkbox.ua.example.com'],
     ['LIQPAY_PUBLIC_KEY', 'sandbox_i00000000000'],
     ['LIQPAY_PRIVATE_KEY', 'sandbox_private_secret'],
@@ -473,6 +476,7 @@ describe('parseConfig', () => {
       CHECKBOX_API_URL: 'https://api.checkbox.ua',
       ANTHROPIC_API_URL: 'https://api.anthropic.com',
       GITHUB_API_URL: 'https://api.github.com',
+      TELEGRAM_API_URL: 'https://api.telegram.org',
       MAILPIT_URL: 'http://127.0.0.1:8025',
       SES_REGION: 'eu-central-1',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
@@ -492,6 +496,27 @@ describe('parseConfig', () => {
     expect(() =>
       parseConfig({ ...REQUIRED, ...token, REQUESTS_GITHUB_REPOSITORY: '../../user' }),
     ).toThrow(/REQUESTS_GITHUB_REPOSITORY/);
+  });
+
+  it('takes the Telegram token alone, a group only with it, and empty ones as unset (#820)', () => {
+    const token = { TELEGRAM_BOT_TOKEN: '123456:AAH-x_9' };
+    const group = { TELEGRAM_STAFF_CHAT_ID: '-1001234567890' };
+    expect(parseConfig({ ...REQUIRED, ...token, TELEGRAM_STAFF_CHAT_ID: '' })).toMatchObject(token);
+    expect(parseConfig({ ...REQUIRED, ...token, ...group }).TELEGRAM_STAFF_CHAT_ID).toBe(
+      -1001234567890,
+    );
+    const empty = { TELEGRAM_BOT_TOKEN: '', TELEGRAM_STAFF_CHAT_ID: '', ADMIN_URL: '' };
+    expect(parseConfig({ ...REQUIRED, ...empty })).toEqual(parseConfig(REQUIRED));
+    expect(validationErrorFor({ ...REQUIRED, ...group }).issues).toEqual([
+      'TELEGRAM_BOT_TOKEN: custom',
+    ]);
+    for (const [name, value] of [
+      ['TELEGRAM_BOT_TOKEN', '123456:a/../b'],
+      ['TELEGRAM_STAFF_CHAT_ID', '12345'],
+      ['TELEGRAM_STAFF_CHAT_ID', '@group'],
+    ] as const) {
+      expect(() => parseConfig({ ...REQUIRED, ...token, [name]: value })).toThrow(name);
+    }
   });
 
   it('takes the Checkbox credentials together, and tax codes as a list (#259)', () => {

@@ -44,6 +44,8 @@ export const supportRequests = pgTable(
     /** Who took it, or finished it. NULL on one done before requests had a page. */
     assigneeId: uuid().references(() => users.id, { onDelete: 'restrict' }),
     doneAt: timestamp({ withTimezone: true }),
+    /** When staff were reminded that nobody had taken it: once (#620, Q6). */
+    remindedAt: timestamp({ withTimezone: true }),
     version: version(),
     ...timestamps(),
   },
