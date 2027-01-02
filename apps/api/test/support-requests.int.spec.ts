@@ -262,14 +262,19 @@ describe('requests to staff (#820, real Postgres)', () => {
 
   it('is only for staff', async () => {
     const id = await receive();
-    for (const [who, status] of [
-      [null, 401],
-      [customer, 403],
+    // The code, too: without the permission's check, the missing second factor would answer 403.
+    for (const [who, status, code] of [
+      [null, 401, 'unauthenticated'],
+      [customer, 403, 'forbidden'],
     ] as const) {
       for (const url of [LIST, `${LIST}/count`, `${LIST}/${id}`]) {
-        expect((await get(url, who)).statusCode).toBe(status);
+        expect(problemDetailsSchema.parse((await get(url, who)).json())).toMatchObject({
+          status,
+          code,
+        });
       }
-      expect((await change(id, 'taken', 1, who)).statusCode).toBe(status);
+      const refused = problemDetailsSchema.parse((await change(id, 'taken', 1, who)).json());
+      expect(refused).toMatchObject({ status, code });
     }
     expect(await waiting()).toBe(1);
   });
