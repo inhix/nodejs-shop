@@ -42,6 +42,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | notifications | `email_messages` |
 | settings | `shop_settings` (ADR 0048), `page_versions` (ADR 0053) |
 | support | `support_messages` (ADR 0049) |
+| feedback | `product_reviews`, `review_photos` (ADR 0059) |
 | assistant | none: it answers from the staff guide, reads orders and products through their services, and stores nothing (ADR 0038) |
 | platform (shared infrastructure) | `outbox_events`, `audit_log` |
 

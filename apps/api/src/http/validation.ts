@@ -74,7 +74,8 @@ export function findUnstorable(
       }
       return { path: path.reverse(), ...problem };
     }
-    if (typeof value === 'object' && value !== null) {
+    // A file's bytes are no text, and there may be millions of them.
+    if (typeof value === 'object' && value !== null && !(value instanceof Uint8Array)) {
       for (const [name, child] of Object.entries(value)) {
         nodes.push({ value: child, key: name, parent: node });
       }

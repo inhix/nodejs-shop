@@ -12,6 +12,7 @@ export const QUEUE_NAMES = [
   'inventory',
   'shipping',
   'catalog',
+  'feedback',
   'housekeeping',
 ] as const;
 
@@ -40,6 +41,8 @@ export const QUEUE_CONCURRENCY = {
   // Tells the storefront what staff or orders changed (#643): someone is about to look, and repeating or
   // reordering these messages is harmless.
   catalog: 5,
+  // Drawing a customer's photo anew takes much memory (ADR 0060): one at a time.
+  feedback: 1,
   // Infrequent scheduled cleanups; nothing to gain.
   housekeeping: 1,
 } as const satisfies Readonly<Record<QueueName, number>>;

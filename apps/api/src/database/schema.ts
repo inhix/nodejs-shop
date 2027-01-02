@@ -22,6 +22,7 @@ export {
   products,
   searchCounts,
 } from '../catalog/catalog.schema.js';
+export { productReviews, reviewPhotos } from '../feedback/feedback.schema.js';
 export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
 export {
   orderItems,

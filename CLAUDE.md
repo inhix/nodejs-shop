@@ -39,7 +39,7 @@ docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
 
 - The API is a modular monolith. Modules: catalog, cart, checkout, orders, payments,
   inventory, users, shipping, fiscalization, notifications,
-  settings (what an administrator sets for the whole shop), support (customers' messages), assistant (the staff's helper, no tables).
+  settings (what an administrator sets for the whole shop), support (customers' messages), feedback (reviews of products), assistant (the staff's helper, no tables).
 - A module never reads or writes another module's tables. Cross-module access goes through
   the other module's exported service or through domain events.
 - Next.js apps only render UI and call the API through `packages/api-client`.

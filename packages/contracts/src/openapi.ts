@@ -224,6 +224,12 @@ import {
 } from './settings/pages.js';
 import { backInStockRequestSchema, stopBackInStockRequestSchema } from './catalog/back-in-stock.js';
 import { supportMessageRequestSchema } from './support/support-messages.js';
+import {
+  orderReviewsSchema,
+  photoFileSchema,
+  reviewRequestSchema,
+  uploadedReviewPhotoSchema,
+} from './feedback/reviews.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
   assistantAnswerSchema,
@@ -978,6 +984,78 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '404': problem('No such product, or not on sale (`not_found`).'),
+      },
+    },
+  },
+  '/store/products/{slug}/reviews': {
+    post: {
+      operationId: 'sendReview',
+      tags: ['store'],
+      summary: 'Review a product',
+      description:
+        'Anybody may: with a session, with the `token` of an order, or with an email. Nobody sees the review until staff allow it. It is marked as a proven purchase only when the account or the token has a delivered order with the product, never for a typed email; the answer is the same either way. A newer review takes the place of the same person’s. At most 10 an hour per IP.',
+      security: OPTIONAL_SESSION,
+      requestParams: { path: storeProductParamsSchema },
+      requestBody: { content: { 'application/json': { schema: reviewRequestSchema } } },
+      responses: {
+        '204': { description: 'Staff will check the review.' },
+        '400': badRequest(
+          'The request is invalid: `validation_error` lists each field in `errors`, among them `email_required` (no session and no token), `invalid_review_token` (it does not prove a purchase of this product) and `photo_unknown` (send it again).',
+        ),
+        '401': unauthenticated,
+        '404': problem('No such product on sale (`not_found`).'),
+        '429': rateLimited,
+      },
+    },
+  },
+  '/store/review-photos': {
+    post: {
+      operationId: 'sendReviewPhoto',
+      tags: ['store'],
+      summary: 'Send a photo for a review',
+      description:
+        'The body is the file: JPEG, PNG or WebP, at most 2 MiB and 2000 × 2000 pixels. The answer is a key for the review, which has to follow within a day. At most 30 an hour per IP.',
+      requestBody: {
+        content: {
+          'image/jpeg': { schema: photoFileSchema },
+          'image/png': { schema: photoFileSchema },
+          'image/webp': { schema: photoFileSchema },
+        },
+      },
+      responses: {
+        '201': {
+          description: 'The photo is stored where nobody can see it.',
+          content: { 'application/json': { schema: uploadedReviewPhotoSchema } },
+        },
+        '400': badRequest(
+          'The file is not such an image (`not_an_image`), or the request is invalid (`validation_error`, `bad_request`).',
+        ),
+        '404': problem('This shop does not take photos (`photos_off`).'),
+        '429': rateLimited,
+        '503': problem('Photo storage is not responding (`storage_unavailable`).'),
+      },
+    },
+  },
+  '/store/orders/{id}/reviews': {
+    get: {
+      operationId: 'getOrderReviews',
+      tags: ['store'],
+      summary: 'What of an order can be reviewed',
+      description:
+        'For its customer or a guest with its token. Products and a `token` that proves the purchase, once the parcel was handed over; nothing before, and nothing for anybody else’s order.',
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: orderParamsSchema,
+        query: orderLocaleQuerySchema,
+        header: optionalOrderTokenHeader,
+      },
+      responses: {
+        '200': {
+          description: 'Products still to review.',
+          content: { 'application/json': { schema: orderReviewsSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
       },
     },
   },

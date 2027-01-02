@@ -240,6 +240,15 @@ export interface OrderCaller {
   readonly orderToken?: string;
 }
 
+/** An order whose parcel was handed over, for what its customer may say of the goods (ADR 0059). */
+export interface ReceivedOrder {
+  readonly id: string;
+  /** Lower-cased. */
+  readonly email: string;
+  /** What was bought; samples left out. */
+  readonly variantIds: readonly string[];
+}
+
 /** A signed-in customer, for their own order list and pages (#165, #269). */
 export interface OrderOwner {
   readonly userId: string;
@@ -283,6 +292,9 @@ function callerAccess(caller: OrderCaller): SQL | undefined {
   ];
   return conditions.length === 0 ? undefined : or(...conditions);
 }
+
+/** The parcel was handed over, and nothing came back. */
+const RECEIVED_STATUSES = ['delivered', 'completed'] as const satisfies readonly OrderStatus[];
 
 /** Statuses in which the parcel has not left, so staff may still correct its delivery (#470 S5). */
 const NOT_SENT_YET: ReadonlySet<OrderStatus> = new Set([
@@ -986,6 +998,48 @@ export class OrdersService {
         }),
       })
       .where(eq(orders.id, orderId));
+  }
+
+  /**
+   * The order once its parcel was handed over and nothing came back (ADR 0059); undefined before, and
+   * with a `caller` whose order it is not.
+   */
+  async receivedOrder(orderId: string, caller?: OrderCaller): Promise<ReceivedOrder | undefined> {
+    const access = caller === undefined ? sql`true` : callerAccess(caller);
+    if (access === undefined) return undefined;
+    const [order] = await this.db
+      .select({ id: orders.id, email: orders.customerEmail })
+      .from(orders)
+      .where(and(eq(orders.id, orderId), inArray(orders.status, [...RECEIVED_STATUSES]), access));
+    if (order === undefined) return undefined;
+    const lines = await this.db
+      .selectDistinct({ variantId: orderItems.variantId })
+      .from(orderItems)
+      .where(and(eq(orderItems.orderId, orderId), eq(orderItems.kind, 'product')));
+    return { ...order, variantIds: lines.map(({ variantId }) => variantId) };
+  }
+
+  /** The customer's latest order like that with one of these variants, samples not counted. */
+  async receivedOrderWith(
+    owner: OrderOwner,
+    variantIds: readonly string[],
+  ): Promise<string | undefined> {
+    if (variantIds.length === 0) return undefined;
+    const [order] = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .where(
+        and(
+          ownedBy(owner),
+          inArray(orders.status, [...RECEIVED_STATUSES]),
+          eq(orderItems.kind, 'product'),
+          inArray(orderItems.variantId, [...variantIds]),
+        ),
+      )
+      .orderBy(desc(orders.id))
+      .limit(1);
+    return order?.id;
   }
 
   /** How many orders are in this status (#493). */

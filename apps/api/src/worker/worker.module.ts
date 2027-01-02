@@ -27,6 +27,9 @@ import { ReleaseDiscountJob } from '../checkout/release-discount.job.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { FeedbackJobsModule } from '../feedback/feedback.module.js';
+import { ReviewCleanupJob } from '../feedback/review-cleanup.job.js';
+import { RedrawReviewPhotosJob, SettleReviewPhotosJob } from '../feedback/review-photos.job.js';
 import { InventoryJobsModule } from '../inventory/inventory.module.js';
 import { ReservedCheckJob } from '../inventory/reserved-check.job.js';
 import { jobLogContext } from '../logging/job-log-context.js';
@@ -161,6 +164,7 @@ export class WorkerModule {
         ShippingJobsModule.forRoot(config),
         FiscalizationJobsModule.forRoot(config),
         SupportJobsModule,
+        FeedbackJobsModule,
         NotificationsJobsModule.forRoot(config),
       ],
       providers: [
@@ -240,6 +244,9 @@ export class WorkerModule {
             SupportMessageEmailJob,
             BackInStockEmailJob,
             SupportRetentionJob,
+            RedrawReviewPhotosJob,
+            SettleReviewPhotosJob,
+            ReviewCleanupJob,
             LateEmailsJob,
             EmailRetentionJob,
             JobFailedAlertJob,

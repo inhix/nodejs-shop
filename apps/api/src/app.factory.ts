@@ -6,6 +6,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { IMAGE_CONTENT_TYPES, MAX_CUSTOMER_PHOTO_BYTES } from '@shop/contracts';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 
@@ -87,6 +88,14 @@ export async function createApp(
     // Nest types these options as a class, so a plain object literal trips this rule.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- plain options object
     { bufferLogs: true, rawBody: true, abortOnError: false },
+  );
+  // Customers' photos arrive as the file itself (ADR 0060); every other body is JSON or a form.
+  app.useBodyParser(
+    [...IMAGE_CONTENT_TYPES],
+    { bodyLimit: MAX_CUSTOMER_PHOTO_BYTES },
+    (_request, body, done) => {
+      done(null, body);
+    },
   );
   app.useLogger(app.get(Logger));
   // Before the rate limiter's hook, so every answer carries the headers, 429s included.

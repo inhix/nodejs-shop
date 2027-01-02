@@ -7,13 +7,15 @@ import type {
   ProductImage,
   VariantAttributes,
 } from '@shop/contracts';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { notFound } from './editing.js';
+import { productHasOrHadSlug } from './old-slugs.js';
 import { CURRENT_PRICE } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { photoLinks } from './photo-sizes.js';
@@ -87,6 +89,13 @@ function isBuyable(row: {
     row.categoryDeletedAt === null
   );
 }
+
+/** What customers see of `products` joined with `categories`. */
+const ON_SALE = and(
+  eq(products.status, 'active'),
+  isNull(products.deletedAt),
+  isNull(categories.deletedAt),
+);
 
 /**
  * What other modules may read from the catalog (ADR 0001): the cart and checkout. They
@@ -202,6 +211,41 @@ export class CatalogService {
         },
       ]),
     );
+  }
+
+  /** The product customers see at this address, now or before (#626); 404 when there is none. */
+  async idOnSale(slug: string): Promise<string> {
+    const [row] = await this.db
+      .select({ id: products.id })
+      .from(products)
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(and(productHasOrHadSlug(slug), ON_SALE));
+    if (row === undefined) throw notFound('product');
+    return row.id;
+  }
+
+  /** Those of these products that customers see, by name. */
+  async productsOnSale(
+    productIds: readonly string[],
+    locale: Locale,
+  ): Promise<{ id: string; slug: string; name: string }[]> {
+    if (productIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: products.id, slug: products.slug, name: products.name })
+      .from(products)
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(and(inArray(products.id, [...productIds]), ON_SALE))
+      .orderBy(asc(products.id));
+    return rows.map(({ id, slug, name }) => ({ id, slug, name: resolveText(name, locale) }));
+  }
+
+  /** Every variant the product has or had: somebody may have bought a deleted one. */
+  async variantIdsOf(productId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(eq(productVariants.productId, productId));
+    return rows.map(({ id }) => id);
   }
 
   private variantRows(variantIds: readonly string[], executor: DbExecutor = this.db) {

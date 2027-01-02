@@ -7,6 +7,7 @@ import { BackInStockService } from '../catalog/back-in-stock.service.js';
 import { CartService } from '../cart/cart.service.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { ReviewErasure } from '../feedback/review-erasure.service.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -63,6 +64,7 @@ export class AccountDeletionService {
     @Inject(CartService) private readonly carts: CartService,
     @Inject(BackInStockService) private readonly backInStock: BackInStockService,
     @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(ReviewErasure) private readonly reviews: ReviewErasure,
     // From the global `PaymentsModule`.
     @Inject(RefundsService) private readonly refunds: RefundsService,
   ) {}
@@ -84,10 +86,8 @@ export class AccountDeletionService {
       if (person.role !== 'customer') throw this.refused('not_a_customer', actor.id, userId);
       if (person.email !== email) throw emailMismatch();
       // An order being placed from the account holds the row locked above, so it is seen here.
-      const orders = await this.orders.ordersOfAccount(
-        { userId, ...(person.emailVerified && { verifiedEmail: person.email }) },
-        tx,
-      );
+      const owner = { userId, ...(person.emailVerified && { verifiedEmail: person.email }) };
+      const orders = await this.orders.ordersOfAccount(owner, tx);
       const unfinished = orders.some(({ ended }) => !ended);
       const ids = orders.map(({ id }) => id);
       if (unfinished || (await this.refunds.owesExcess(ids, tx))) {
@@ -110,6 +110,7 @@ export class AccountDeletionService {
         })
         .where(eq(users.id, userId));
       await this.backInStock.forgetAddress(person.email, tx);
+      await this.reviews.forgetPerson(owner, tx);
       await tx.delete(secondFactors).where(eq(secondFactors.userId, userId));
       await this.sessions.revokeAllForUser(userId, tx);
       // No `changes`: the audit log is never deleted, so it must not keep what was removed.
