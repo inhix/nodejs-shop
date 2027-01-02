@@ -5,7 +5,7 @@ import { eq, inArray, lt, sql } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
-import { supportMessageReceived } from './support.events.js';
+import { supportMessageReceived, supportRequestReceived } from './support.events.js';
 import { supportMessages, supportRequests } from './support.schema.js';
 
 /** How long a message is kept (#695); the privacy policy says it too. */
@@ -20,18 +20,31 @@ export class SupportMessagesService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
-  /** Stores the message as a request to staff; the email to the shop follows from the queue. */
-  async receive(request: SupportMessageRequest): Promise<void> {
+  /** Stores the message as a request to staff; the email and the alert follow from the queue. */
+  async receive(message: SupportMessageRequest): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [row] = await tx
         .insert(supportMessages)
-        .values({ ...request, orderNumber: request.orderNumber ?? null })
+        .values({ ...message, orderNumber: message.orderNumber ?? null })
         .returning({ id: supportMessages.id });
       if (row === undefined) throw new Error('The message was not stored');
-      await tx.insert(supportRequests).values({ kind: 'message', messageId: row.id });
+      const [request] = await tx
+        .insert(supportRequests)
+        .values({ kind: 'message', messageId: row.id })
+        .returning({ id: supportRequests.id });
+      if (request === undefined) throw new Error('The request was not stored');
       await this.outbox.write(
         supportMessageReceived,
         { aggregateType: 'support_message', aggregateId: row.id, payload: { messageId: row.id } },
+        tx,
+      );
+      await this.outbox.write(
+        supportRequestReceived,
+        {
+          aggregateType: 'support_request',
+          aggregateId: request.id,
+          payload: { requestId: request.id },
+        },
         tx,
       );
     });

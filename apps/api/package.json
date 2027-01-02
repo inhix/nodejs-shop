@@ -27,6 +27,8 @@
     "fake:nova-poshta": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-nova-poshta.main.js",
     "fake:claude": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-claude.main.js",
     "fake:github": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-github.main.js",
+    "fake:telegram": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-telegram.main.js",
+    "telegram:setup": "nest build && node --env-file-if-exists=../../.env dist/notifications/telegram/telegram-setup.main.js",
     "seed:shop": "nest build && node --env-file-if-exists=../../.env dist/dev/seed-shop.main.js",
     "shipping:sync": "nest build && node --env-file-if-exists=../../.env dist/shipping/sync-directory.main.js",
     "shipping:sender-refs": "nest build && node --env-file-if-exists=../../.env dist/shipping/sender-refs.main.js"

@@ -852,5 +852,8 @@ must be empty before launch (ADR 0018, #184).
 | `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253; `shipment.returned` also when staff close a parcel, #433) | **today:** `fiscalization.drop_cod_draft_returned` drops a COD receipt draft on `shipment.returned` (#303); `notifications.alert_parcel_lost` alerts staff to `shipment.lost` (#433). None for the others. The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 | `shipment.tracking_stopped` | shipping (tracking gave up: 60 days, or the waybill is gone at Nova Poshta) | **today:** `notifications.alert_tracking_stopped` alerts staff (#433) |
+| `support.message_received` | support (the contact form) | **today:** `notifications.email_support_message` emails the message to the support address (#695) |
+| `support.request_received` | support (anything new that waits for staff) | **today:** `notifications.alert_support_request` tells the staff's Telegram group (#820, ADR 0057) |
+| `support.requests_waiting` | support (every minute in opening hours: requests nobody took within ten minutes, each once) | **today:** `notifications.alert_support_waiting` reminds the group; `notifications.email_support_waiting` emails the support address (#820) |
 
 The exact list grows with the phases that build each consumer.

@@ -59,3 +59,7 @@ export class SettingsModule {
     };
   }
 }
+
+/** For the worker, which asks whether the shop is open (#820). */
+@Module({ providers: [SettingsStore, OpeningHoursService], exports: [OpeningHoursService] })
+export class SettingsJobsModule {}

@@ -21,4 +21,5 @@ in the docs" and checked against the vendor's sandbox, not guessed.
 | GitHub | [github/issues-api.md](github/issues-api.md) | Requests from administrators become issues (ADR 0039) | 2026-12-25 |
 | Mailpit | [mailpit/send-api.md](mailpit/send-api.md) | Local email catcher (development only) | 2026-12-15 |
 | Telegram, Viber | [messengers/links.md](messengers/links.md) | Links that open a chat with the shop (#685) | 2026-12-27 |
+| Telegram | [telegram/bot-api.md](telegram/bot-api.md) | Alerts to the staff's group (ADR 0057) | 2027-01-02 |
 | Umami | [umami/send-api.md](umami/send-api.md) | Visits and the steps to an order (ADR 0047) | 2026-12-27 |

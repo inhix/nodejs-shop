@@ -189,10 +189,11 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
-  it('sends late emails hourly (#476 U2)', async () => {
+  it('sends late emails hourly (#476 U2), and looks every minute for requests nobody took (#820)', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('notifications').getJobSchedulers();
     expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
       { key: 'notifications.send_late_emails', every: 60 * 60 * 1000 },
+      { key: 'support.remind_waiting', every: 60 * 1000 },
     ]);
   });
 

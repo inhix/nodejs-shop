@@ -353,6 +353,7 @@ export function devAppEnv(ports, { moved = false, shell = {} } = {}) {
   if (moved) {
     if (shell.PUBLIC_API_URL === undefined) env.PUBLIC_API_URL = urls.api;
     if (shell.STOREFRONT_URL === undefined) env.STOREFRONT_URL = urls.storefront;
+    if (shell.ADMIN_URL === undefined) env.ADMIN_URL = urls.admin;
   }
   return env;
 }

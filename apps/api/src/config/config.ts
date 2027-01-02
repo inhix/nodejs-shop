@@ -33,6 +33,7 @@ export const OFFICIAL_PROVIDER_URLS = {
   CHECKBOX_API_URL: 'https://api.checkbox.ua',
   ANTHROPIC_API_URL: 'https://api.anthropic.com',
   GITHUB_API_URL: 'https://api.github.com',
+  TELEGRAM_API_URL: 'https://api.telegram.org',
 } as const;
 
 /**
@@ -91,6 +92,11 @@ const SENDER_FIELDS = [
 const encryptionKeySchema = z
   .base64()
   .refine((value) => Buffer.from(value, 'base64').length === 32, 'Expected 32 bytes');
+
+/** An optional setting for which `NAME=` in the file means the same as no line at all. */
+function emptyAsUnset<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+}
 
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -219,6 +225,25 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.GITHUB_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Alerts to the staff's Telegram group (ADR 0057): the bot's token, never logged, and the group's
+  // ID. Unset: no alerts, only emails. The token alone is fine: it is needed first, to find the
+  // group (docs/runbooks/telegram-alerts.md).
+  TELEGRAM_BOT_TOKEN: emptyAsUnset(z.string().regex(/^\d+:[\w-]+$/)),
+  TELEGRAM_STAFF_CHAT_ID: emptyAsUnset(
+    z
+      .string()
+      .regex(/^-\d{1,16}$/)
+      .transform(Number)
+      .pipe(z.int()),
+  ),
+  TELEGRAM_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(OFFICIAL_PROVIDER_URLS.TELEGRAM_API_URL)
+    .transform((url) => url.replace(/\/+$/, '')),
+  // The admin's public address, for links in alerts to staff. Unset: alerts have no link.
+  ADMIN_URL: emptyAsUnset(
+    z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
+  ),
   // The shop's own name (#666), as in the storefront: in alerts to staff, in their sign-in code app,
   // and as the sender of emails unless EMAIL_FROM_NAME says otherwise. Empty counts as unset.
   SHOP_NAME_UK: z
@@ -399,6 +424,24 @@ export const appConfigSchema = configSchema
       config.GITHUB_API_URL === OFFICIAL_PROVIDER_URLS.GITHUB_API_URL,
     { path: ['GITHUB_API_URL'], error: 'Production must use GitHub’s official API' },
   )
+  .refine(
+    (config) =>
+      config.TELEGRAM_STAFF_CHAT_ID === undefined || config.TELEGRAM_BOT_TOKEN !== undefined,
+    { path: ['TELEGRAM_BOT_TOKEN'], error: 'TELEGRAM_STAFF_CHAT_ID needs the bot’s token' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.TELEGRAM_API_URL === OFFICIAL_PROVIDER_URLS.TELEGRAM_API_URL,
+    { path: ['TELEGRAM_API_URL'], error: 'Production must use Telegram’s official API' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.ADMIN_URL === undefined ||
+      isPublicHttpsUrl(config.ADMIN_URL),
+    { path: ['ADMIN_URL'], error: 'Production needs a public https address' },
+  )
   // Email (ADR 0023, #263): a sender needs a From address and the storefront for its links;
   // production sends through SES only.
   .refine((config) => config.EMAIL_SENDER === undefined || config.EMAIL_FROM !== undefined, {
@@ -489,6 +532,14 @@ export function isRealShop(config: Pick<AppConfig, 'NODE_ENV' | 'SHOP_ENV'>): bo
 export const migrationConfigSchema = configSchema.pick({ DATABASE_URL: true, LOG_LEVEL: true });
 
 export type MigrationConfig = z.infer<typeof migrationConfigSchema>;
+
+/** `telegram:setup` only, which runs before the rest is set up. */
+export const telegramSettingsSchema = configSchema.pick({
+  TELEGRAM_BOT_TOKEN: true,
+  TELEGRAM_STAFF_CHAT_ID: true,
+  TELEGRAM_API_URL: true,
+  ADMIN_URL: true,
+});
 
 /** `reseal-second-factors` only: no default key, so it can never encrypt with the public one. */
 const secondFactorKeysSchema = z.object({
