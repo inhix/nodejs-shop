@@ -230,6 +230,16 @@ import {
   reviewRequestSchema,
   uploadedReviewPhotoSchema,
 } from './feedback/reviews.js';
+import { storeReviewListQuerySchema, storeReviewListSchema } from './feedback/store-reviews.js';
+import {
+  adminReviewListQuerySchema,
+  adminReviewListSchema,
+  adminReviewSchema,
+  approveReviewSchema,
+  refuseReviewSchema,
+  replyToReviewSchema,
+  reviewPhotoQuerySchema,
+} from './feedback/admin-reviews.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
   assistantAnswerSchema,
@@ -988,6 +998,22 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
     },
   },
   '/store/products/{slug}/reviews': {
+    get: {
+      operationId: 'listStoreReviews',
+      tags: ['store'],
+      summary: 'Reviews of a product',
+      description:
+        'Those staff allowed, the newest first, with the stars of all of them on every page. Texts come in the language they were written in.',
+      requestParams: { path: storeProductParamsSchema, query: storeReviewListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of reviews.',
+          content: { 'application/json': { schema: storeReviewListSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such product on sale (`not_found`).'),
+      },
+    },
     post: {
       operationId: 'sendReview',
       tags: ['store'],
@@ -3158,6 +3184,119 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         ),
         '503': problem(
           'Nova Poshta sent no PDF (`carrier_unavailable`), or is not set up for this shop (`shipping_not_configured`).',
+        ),
+      },
+    },
+  },
+  '/admin/reviews': {
+    get: {
+      operationId: 'listReviews',
+      tags: ['admin'],
+      summary: 'Reviews to check, or checked (permission `feedback:moderate`)',
+      description: 'Those that wait come in the order they were sent, the others newest first.',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminReviewListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of reviews.',
+          content: { 'application/json': { schema: adminReviewListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/review-photos/{id}': {
+    get: {
+      operationId: 'getReviewPhoto',
+      tags: ['admin'],
+      summary: 'A photo of a review (permission `feedback:moderate`)',
+      description:
+        'As the worker drew it, never the file that was sent. `Cache-Control: private, no-store`.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: reviewPhotoQuerySchema },
+      responses: {
+        '200': {
+          description: 'The picture.',
+          content: { 'image/webp': { schema: photoFileSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such photo, or it is not drawn yet (`not_found`).'),
+        '503': problem('Photo storage is not responding (`storage_unavailable`).'),
+      },
+    },
+  },
+  '/admin/reviews/{id}/approve': {
+    post: {
+      operationId: 'approveReview',
+      tags: ['admin'],
+      summary: 'Show a review to customers (permission `feedback:moderate`)',
+      description:
+        'With the photos in `photoIds`; its others are deleted. An earlier review of the product by the same person is deleted.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: approveReviewSchema } } },
+      responses: {
+        '200': {
+          description: 'The review, approved.',
+          content: { 'application/json': { schema: adminReviewSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such review (`not_found`).'),
+        '409': problem(
+          'Somebody changed it since (`stale_version`), or its photos are still being prepared (`photos_not_ready`).',
+        ),
+        '503': problem('Photo storage is not responding (`storage_unavailable`).'),
+      },
+    },
+  },
+  '/admin/reviews/{id}/refuse': {
+    post: {
+      operationId: 'refuseReview',
+      tags: ['admin'],
+      summary: 'Keep a review from customers (permission `feedback:moderate`)',
+      description:
+        'Also takes back one they see. The reason is for staff only; nobody writes to the customer. Deleted after 90 days.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: refuseReviewSchema } } },
+      responses: {
+        '200': {
+          description: 'The review, refused.',
+          content: { 'application/json': { schema: adminReviewSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such review (`not_found`).'),
+        '409': problem('Somebody changed it since (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/reviews/{id}/reply': {
+    put: {
+      operationId: 'replyToReview',
+      tags: ['admin'],
+      summary: 'Answer a review under it (permission `feedback:moderate`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: replyToReviewSchema } } },
+      responses: {
+        '200': {
+          description: 'The review with the answer, or without one.',
+          content: { 'application/json': { schema: adminReviewSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such review (`not_found`).'),
+        '409': problem(
+          'Somebody changed it since (`stale_version`), or customers do not see it (`not_approved`).',
         ),
       },
     },

@@ -18,6 +18,7 @@ export {
   productImages,
   productOldSlugs,
   productPopularity,
+  productRatings,
   productVariants,
   products,
   searchCounts,

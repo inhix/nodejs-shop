@@ -1,5 +1,10 @@
-import { LOCALES } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import {
+  LOCALES,
+  REVIEW_PHOTO_STATES,
+  REVIEW_REFUSAL_REASONS,
+  REVIEW_STATUSES,
+} from '@shop/contracts';
+import type { Locale, ReviewPhotoState, ReviewRefusalReason, ReviewStatus } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -17,22 +22,6 @@ import { products } from '../catalog/catalog.schema.js';
 import { emailCheck, id, oneOf, positive, timestamps, version } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
 import { users } from '../users/users.schema.js';
-
-export const REVIEW_STATUSES = ['pending', 'approved', 'refused'] as const;
-export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
-
-/** Why staff refused a review; only staff see it. */
-export const REFUSAL_REASONS = [
-  'spam',
-  'offensive',
-  'not_about_product',
-  'personal_data',
-  'other',
-] as const;
-export type RefusalReason = (typeof REFUSAL_REASONS)[number];
-
-export const REVIEW_PHOTO_STATES = ['waiting', 'ready', 'unreadable'] as const;
-export type ReviewPhotoState = (typeof REVIEW_PHOTO_STATES)[number];
 
 /** Reviews of products (ADR 0059). Customers see only approved ones. */
 export const productReviews = pgTable(
@@ -60,7 +49,7 @@ export const productReviews = pgTable(
     /** "Покупку підтверджено": the purchase was proven when the review was sent. */
     verified: boolean().notNull(),
     status: text().$type<ReviewStatus>().notNull().default('pending'),
-    refusalReason: text().$type<RefusalReason>(),
+    refusalReason: text().$type<ReviewRefusalReason>(),
     reply: text(),
     repliedAt: timestamp({ withTimezone: true }),
     moderatedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
@@ -73,7 +62,7 @@ export const productReviews = pgTable(
     emailCheck('product_reviews_email_normalized', table.email),
     oneOf('product_reviews_locale_valid', table.locale, LOCALES),
     oneOf('product_reviews_status_valid', table.status, REVIEW_STATUSES),
-    oneOf('product_reviews_refusal_reason_valid', table.refusalReason, REFUSAL_REASONS),
+    oneOf('product_reviews_refusal_reason_valid', table.refusalReason, REVIEW_REFUSAL_REASONS),
     check(
       'product_reviews_refusal_has_reason',
       sql`(${table.status} = 'refused') = (${table.refusalReason} IS NOT NULL)`,

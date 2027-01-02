@@ -239,6 +239,18 @@ export class CatalogService {
     return rows.map(({ id, slug, name }) => ({ id, slug, name: resolveText(name, locale) }));
   }
 
+  /** These products by ID, deleted ones included, with their Ukrainian name. */
+  async productsForStaff(
+    productIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { slug: string; name: string }>> {
+    if (productIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: products.id, slug: products.slug, name: products.name })
+      .from(products)
+      .where(inArray(products.id, [...new Set(productIds)]));
+    return new Map(rows.map(({ id, slug, name }) => [id, { slug, name: name.uk }]));
+  }
+
   /** Every variant the product has or had: somebody may have bought a deleted one. */
   async variantIdsOf(productId: string): Promise<string[]> {
     const rows = await this.db

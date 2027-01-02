@@ -35,6 +35,7 @@ import {
 } from './popular-searches.service.js';
 import { PopularFabricsJob } from './popular-fabrics.job.js';
 import { PhotoSizesJob } from './photo-sizes.job.js';
+import { ProductRatings } from './product-ratings.service.js';
 import { RunningOutReader } from './running-out.reader.js';
 import { RefreshShopJob, RefreshShopSettingsJob, RefreshShopStockJob } from './refresh-shop.job.js';
 import { SaleDaysJob } from './sale-days.job.js';
@@ -74,9 +75,16 @@ import { TextImagesService } from './text-images.service.js';
     PopularSearchesService,
     CatalogService,
     RunningOutReader,
+    ProductRatings,
   ],
   // What other modules may read from the catalog (the cart now, checkout later).
-  exports: [CatalogService, RunningOutReader, AdminProductsService, BackInStockModule],
+  exports: [
+    CatalogService,
+    ProductRatings,
+    RunningOutReader,
+    AdminProductsService,
+    BackInStockModule,
+  ],
 })
 export class CatalogModule {}
 

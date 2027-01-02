@@ -413,6 +413,29 @@ export const productPopularity = pgTable(
   (table) => [positive('product_popularity_buyers_positive', table.buyers)],
 );
 
+/**
+ * The stars of a product (ADR 0059): how many reviews customers see, and the sum of their stars.
+ * Written by `ProductRatings` only; a product nobody reviewed has no row.
+ */
+export const productRatings = pgTable(
+  'product_ratings',
+  {
+    productId: uuid()
+      .primaryKey()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    count: integer().notNull(),
+    sum: integer().notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    nonNegative('product_ratings_count_non_negative', table.count),
+    check(
+      'product_ratings_sum_fits_count',
+      sql`${table.sum} BETWEEN ${table.count} AND ${table.count} * 5`,
+    ),
+  ],
+);
+
 /** Searches staff keep from customers, in every language (#395, decision 9). */
 export const hiddenSearches = pgTable('hidden_searches', {
   id: id(),
