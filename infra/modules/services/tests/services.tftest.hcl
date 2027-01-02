@@ -29,8 +29,9 @@ variables {
 
   email_configuration_set = { name = "emails", arn = "arn:emails" }
 
-  image_bucket = { name = "photos", arn = "arn:photos", upload_url = "https://upload.example" }
-  images_url   = "https://images.shop.example"
+  private_bucket = { name = "private", arn = "arn:private" }
+  image_bucket   = { name = "photos", arn = "arn:photos", upload_url = "https://upload.example" }
+  images_url     = "https://images.shop.example"
 
   error_reports_dsn = "https://key@errors.shop.example/1"
   urls = {
@@ -137,12 +138,12 @@ run "only_the_api_and_the_worker_reach_the_photos" {
     condition = {
       for service, policy in aws_iam_role_policy.images : service => {
         for statement in jsondecode(policy.policy).Statement :
-        one(statement.Resource) => join(" ", statement.Action)
+        join(" ", statement.Resource) => join(" ", statement.Action)
       }
       } == {
-      api      = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
-      worker   = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
-      operator = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject" }
+      api      = { "arn:photos arn:private" = "s3:ListBucket", "arn:photos/* arn:private/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
+      worker   = { "arn:photos arn:private" = "s3:ListBucket", "arn:photos/* arn:private/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
+      operator = { "arn:photos arn:private" = "s3:ListBucket", "arn:photos/* arn:private/*" = "s3:GetObject s3:PutObject" }
     }
     error_message = "Unexpected rights to the photos."
   }
@@ -225,6 +226,7 @@ run "each_program_gets_its_settings" {
         SHOP_ENV               = "staging"
         SENTRY_DSN             = "https://key@errors.shop.example/1"
         S3_BUCKET              = "photos"
+        S3_PRIVATE_BUCKET      = "private"
         S3_REGION              = "eu-central-1"
         ASSETS_BASE_URL        = "https://images.shop.example"
         STOREFRONT_URL         = "https://shop.example"

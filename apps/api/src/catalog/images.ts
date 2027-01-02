@@ -2,6 +2,7 @@ import type { AdminProductImage, ImageContentType, LocalizedText } from '@shop/c
 import { asc, eq, inArray } from 'drizzle-orm';
 
 import type { DbExecutor } from '../database/drizzle.js';
+import { IMAGE_EXTENSIONS, imageTypeOf } from '../platform/storage/image-files.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { productImages } from './catalog.schema.js';
 import { photoLinks } from './photo-sizes.js';
@@ -11,52 +12,18 @@ import { photoLinks } from './photo-sizes.js';
 /** Where the images of one product or category live, or those of all texts (#636). */
 export type ImageFolder = `products/${string}` | `categories/${string}` | 'texts';
 
-const EXTENSIONS: Readonly<Record<ImageContentType, string>> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
-
-const TYPES_BY_EXTENSION = new Map(
-  Object.entries(EXTENSIONS).map(([type, extension]) => [extension, type as ImageContentType]),
-);
-
 /** `products/{productId}/{imageKeyId}.{ext}`, or under `categories/`: the server picks it, never the browser. */
 export function imageKey(
   folder: ImageFolder,
   keyId: string,
   contentType: ImageContentType,
 ): string {
-  return `${folder}/${keyId}.${EXTENSIONS[contentType]}`;
+  return `${folder}/${keyId}.${IMAGE_EXTENSIONS[contentType]}`;
 }
 
 /** The image type a key promises, if the key is in this folder. */
 export function keyContentType(key: string, folder: ImageFolder): ImageContentType | undefined {
-  return key.startsWith(`${folder}/`) ? contentTypeOf(key) : undefined;
-}
-
-/** The image type a key promises. */
-export function contentTypeOf(key: string): ImageContentType | undefined {
-  return TYPES_BY_EXTENSION.get(key.slice(key.lastIndexOf('.') + 1));
-}
-
-/** How many leading bytes `hasImageSignature` needs. */
-export const SIGNATURE_LENGTH = 12;
-
-/**
- * Whether a file starts the way its type says (its "magic number"), so a renamed HTML or
- * script file is never served as an image from our domain.
- */
-export function hasImageSignature(start: Uint8Array, contentType: ImageContentType): boolean {
-  const ascii = (from: number, to: number) => String.fromCharCode(...start.subarray(from, to));
-  switch (contentType) {
-    case 'image/jpeg':
-      return start[0] === 0xff && start[1] === 0xd8 && start[2] === 0xff;
-    case 'image/png':
-      return ascii(0, 8) === '\x89PNG\r\n\x1a\n';
-    case 'image/webp':
-      return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP';
-  }
+  return key.startsWith(`${folder}/`) ? imageTypeOf(key) : undefined;
 }
 
 export const IMAGE_COLUMNS = {

@@ -4,7 +4,7 @@ import { isNotNull, sql } from 'drizzle-orm';
 import type { Database } from '../database/drizzle.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages } from './catalog.schema.js';
-import { contentTypeOf } from './images.js';
+import { imageTypeOf } from '../platform/storage/image-files.js';
 
 export interface CleanedPhotos {
   readonly cleaned: number;
@@ -32,7 +32,7 @@ export async function cleanPhotos(db: Database, storage: ObjectStorage): Promise
   let alreadyClean = 0;
   const failed: string[] = [];
   for (const { key } of rows) {
-    const type = contentTypeOf(key);
+    const type = imageTypeOf(key);
     const file = await storage.read(key);
     const clean =
       file === undefined || type === undefined ? undefined : withoutImageMetadata(file, type);

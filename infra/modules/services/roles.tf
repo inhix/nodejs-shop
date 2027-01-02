@@ -107,12 +107,12 @@ resource "aws_iam_role_policy" "images" {
       {
         Effect   = "Allow"
         Action   = ["s3:ListBucket"]
-        Resource = [var.image_bucket.arn]
+        Resource = [var.image_bucket.arn, var.private_bucket.arn]
       },
       {
         Effect   = "Allow"
         Action   = each.value
-        Resource = ["${var.image_bucket.arn}/*"]
+        Resource = ["${var.image_bucket.arn}/*", "${var.private_bucket.arn}/*"]
       },
     ]
   })

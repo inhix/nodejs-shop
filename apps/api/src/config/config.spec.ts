@@ -587,6 +587,18 @@ describe('parseConfig', () => {
     ]);
   });
 
+  it('keeps private photos out of the bucket everybody can read (ADR 0060)', () => {
+    expect(parseConfig(REQUIRED).S3_PRIVATE_BUCKET).toBeUndefined();
+    expect(parseConfig({ ...REQUIRED, S3_PRIVATE_BUCKET: 'private' }).S3_PRIVATE_BUCKET).toBe(
+      'private',
+    );
+    const { issues } = validationErrorFor({
+      ...REQUIRED,
+      S3_PRIVATE_BUCKET: REQUIRED.S3_BUCKET,
+    });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['S3_PRIVATE_BUCKET']);
+  });
+
   it('accepts postgresql:// and rediss:// (TLS)', () => {
     const config = parseConfig({
       ...REQUIRED,

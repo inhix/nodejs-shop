@@ -14,12 +14,15 @@ const S3_CONFIG = fileURLToPath(new URL('../../../../docker/seaweedfs/s3.json', 
 
 /** docker/seaweedfs/s3.json makes this bucket publicly readable, as in Docker Compose. */
 const BUCKET = 'shop-media';
+/** s3.json does not name this one, so only the keys open it (ADR 0060). */
+const PRIVATE_BUCKET = 'shop-private';
 const ACCESS_KEY = 'test-access-key';
 const SECRET_KEY = 'test-secret-key';
 const WARM_UP_KEY = 'warm-up';
 
 export interface StorageSettings {
   readonly S3_BUCKET: string;
+  readonly S3_PRIVATE_BUCKET: string;
   readonly S3_REGION: string;
   readonly S3_ENDPOINT: string;
   readonly S3_ACCESS_KEY_ID: string;
@@ -33,6 +36,7 @@ export interface TestStorage {
   /** An admin client, for looking at the bucket directly. */
   readonly client: S3Client;
   readonly bucket: string;
+  readonly privateBucket: string;
   stop(): Promise<void>;
 }
 
@@ -51,6 +55,7 @@ export async function startStorage(): Promise<TestStorage> {
   const endpoint = `http://${container.getHost()}:${String(container.getMappedPort(8333))}`;
   const settings: StorageSettings = {
     S3_BUCKET: BUCKET,
+    S3_PRIVATE_BUCKET: PRIVATE_BUCKET,
     S3_REGION: 'eu-central-1',
     S3_ENDPOINT: endpoint,
     S3_ACCESS_KEY_ID: ACCESS_KEY,
@@ -64,6 +69,7 @@ export async function startStorage(): Promise<TestStorage> {
     credentials: { accessKeyId: ACCESS_KEY, secretAccessKey: SECRET_KEY },
   });
   await client.send(new CreateBucketCommand({ Bucket: BUCKET }));
+  await client.send(new CreateBucketCommand({ Bucket: PRIVATE_BUCKET }));
   // A new SeaweedFS takes about 8 seconds over its first write. The app's client gives up after 5
   // and tries again, but SeaweedFS still finishes the abandoned write later, over whatever a test
   // has written since (#610). This client has no time limit, so nothing is abandoned.
@@ -73,6 +79,7 @@ export async function startStorage(): Promise<TestStorage> {
     settings,
     client,
     bucket: BUCKET,
+    privateBucket: PRIVATE_BUCKET,
     async stop() {
       client.destroy();
       await container.stop();

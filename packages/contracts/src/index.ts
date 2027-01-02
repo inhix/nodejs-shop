@@ -22,6 +22,8 @@ export * from './shipping/shipping.js';
 export * from './fiscalization/fiscalization.js';
 export * from './common/localized-text.js';
 export * from './common/text.js';
+export * from './common/customer-photos.js';
+export * from './common/customer-photos.js';
 export * from './common/text-images.js';
 export * from './common/time.js';
 export * from './common/tokens.js';

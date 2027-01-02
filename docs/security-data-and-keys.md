@@ -111,6 +111,7 @@ the API's log drops query strings and the load balancer's must too (Phase 8).
 | Visits and steps to an order: page, browser, approximate place, a code for the visitor that changes monthly; no IP address | Internal | Umami's own database (ADR 0047) | One year, by a job on the server (#676) |
 | Request log: time, path, status, IP, IDs | Personal | standard output | Decided with the log storage in Phase 8 |
 | Photos of products | Public | object storage | Hidden data such as the place is removed before upload (ADR 0015) |
+| Photos from customers | Personal until staff allow them | a private bucket, then the public one | Drawn anew, so nothing hidden in the file is left; staff see them through the API only (ADR 0060) |
 
 Card numbers never reach the shop: customers type them on monobank's or LiqPay's page. What the
 providers report about a payment is kept without card and personal details (`payment_events`).

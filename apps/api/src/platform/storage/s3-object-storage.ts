@@ -13,6 +13,7 @@ import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import type { AppConfig } from '../../config/config.js';
 import { awsTimeouts } from '../aws-timeouts.js';
 import type {
+  FileStorage,
   ListedObject,
   ObjectStorage,
   PresignedUpload,
@@ -26,6 +27,8 @@ import type {
  */
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
+const PRIVATE_CACHE_CONTROL = 'private, no-store';
+
 export type StorageConfig = Pick<
   AppConfig,
   | 'S3_BUCKET'
@@ -37,17 +40,17 @@ export type StorageConfig = Pick<
 >;
 
 /**
- * `ObjectStorage` on S3, or on an S3-compatible emulator when `S3_ENDPOINT` is set (ADR 0015).
+ * `FileStorage` on S3, or on an S3-compatible emulator when `S3_ENDPOINT` is set (ADR 0015).
  * Without local keys the SDK's default credentials apply: the ECS task role in AWS.
  */
-export class S3ObjectStorage implements ObjectStorage {
-  private readonly client: S3Client;
-  private readonly bucket: string;
-  private readonly baseUrl: string;
+export class S3FileStorage implements FileStorage {
+  protected readonly client: S3Client;
 
-  constructor(config: StorageConfig) {
-    this.bucket = config.S3_BUCKET;
-    this.baseUrl = config.ASSETS_BASE_URL;
+  constructor(
+    config: Omit<StorageConfig, 'S3_BUCKET' | 'ASSETS_BASE_URL'>,
+    protected readonly bucket: string,
+    private readonly cacheControl: string = PRIVATE_CACHE_CONTROL,
+  ) {
     this.client = new S3Client({
       region: config.S3_REGION,
       // An emulator serves buckets as paths (host/bucket/key), not as subdomains.
@@ -66,19 +69,6 @@ export class S3ObjectStorage implements ObjectStorage {
       // attempts, never a hang.
       requestHandler: awsTimeouts(5_000),
     });
-  }
-
-  async presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload> {
-    const { url, fields } = await createPresignedPost(this.client, {
-      Bucket: this.bucket,
-      Key: key,
-      // Only a POST policy can limit the size; a presigned PUT URL cannot.
-      Conditions: [['content-length-range', 1, policy.maxBytes]],
-      // The SDK signs every field as an exact-match condition, so the type cannot be changed.
-      Fields: { 'Content-Type': policy.contentType, 'Cache-Control': CACHE_CONTROL },
-      Expires: policy.expiresInSeconds,
-    });
-    return { url, fields };
   }
 
   async head(key: string): Promise<StoredObject | undefined> {
@@ -117,7 +107,7 @@ export class S3ObjectStorage implements ObjectStorage {
         Key: key,
         Body: content,
         ContentType: contentType,
-        CacheControl: CACHE_CONTROL,
+        CacheControl: this.cacheControl,
       }),
     );
   }
@@ -166,12 +156,35 @@ export class S3ObjectStorage implements ObjectStorage {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
-  publicUrl(key: string): string {
-    return `${this.baseUrl}/${key}`;
-  }
-
   close(): void {
     this.client.destroy();
+  }
+}
+
+/** The bucket with the pictures everybody may see. */
+export class S3ObjectStorage extends S3FileStorage implements ObjectStorage {
+  private readonly baseUrl: string;
+
+  constructor(config: StorageConfig) {
+    super(config, config.S3_BUCKET, CACHE_CONTROL);
+    this.baseUrl = config.ASSETS_BASE_URL;
+  }
+
+  async presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload> {
+    const { url, fields } = await createPresignedPost(this.client, {
+      Bucket: this.bucket,
+      Key: key,
+      // Only a POST policy can limit the size; a presigned PUT URL cannot.
+      Conditions: [['content-length-range', 1, policy.maxBytes]],
+      // The SDK signs every field as an exact-match condition, so the type cannot be changed.
+      Fields: { 'Content-Type': policy.contentType, 'Cache-Control': CACHE_CONTROL },
+      Expires: policy.expiresInSeconds,
+    });
+    return { url, fields };
+  }
+
+  publicUrl(key: string): string {
+    return `${this.baseUrl}/${key}`;
   }
 }
 

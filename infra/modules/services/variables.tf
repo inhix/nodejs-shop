@@ -31,6 +31,11 @@ variable "image_bucket" {
   type        = object({ name = string, arn = string, upload_url = string })
 }
 
+variable "private_bucket" {
+  description = "The bucket with photos customers sent, which nobody else can read (ADR 0060)."
+  type        = object({ name = string, arn = string })
+}
+
 variable "images_url" {
   description = "Where customers load photos from, e.g. https://images.shop.example."
   type        = string

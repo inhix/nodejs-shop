@@ -108,6 +108,12 @@ export const configSchema = z.object({
   TRUST_PROXY: trustProxySchema.optional(),
   // Object storage for product images (ADR 0015): S3 in AWS, SeaweedFS locally.
   S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/),
+  // Photos customers send, kept from everybody until staff allow them (ADR 0060). Nothing outside may
+  // read it. Unset: customers cannot send photos.
+  S3_PRIVATE_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .optional(),
   S3_REGION: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/),
   // The local emulator's address. Unset in AWS, where the SDK finds S3 itself.
   S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
@@ -286,6 +292,10 @@ export const appConfigSchema = configSchema
       (config.S3_ACCESS_KEY_ID === undefined) === (config.S3_SECRET_ACCESS_KEY === undefined),
     { path: ['S3_SECRET_ACCESS_KEY'], error: 'Set both S3 keys or neither' },
   )
+  .refine((config) => config.S3_PRIVATE_BUCKET !== config.S3_BUCKET, {
+    path: ['S3_PRIVATE_BUCKET'],
+    error: 'Everybody can read the files in S3_BUCKET; private ones need a bucket of their own',
+  })
   .refine(
     (config) => config.CARD_PAYMENT_PROVIDERS.length === 0 || config.PUBLIC_API_URL !== undefined,
     { path: ['PUBLIC_API_URL'], error: 'Card payments need PUBLIC_API_URL for webhooks' },
