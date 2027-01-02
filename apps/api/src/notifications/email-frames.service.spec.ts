@@ -92,9 +92,27 @@ describe('what surrounds an email (ADR 0062)', () => {
     });
   });
 
-  it('does without the saved contacts when they cannot be read', async () => {
+  it('never shows the storefront’s contacts when it cannot tell whether others are saved', async () => {
     saved = () => Promise.reject(new Error('unreadable'));
-    expect((await frames.frameFor('uk', SETTINGS)).contacts.email).toBe('start@shop.example');
+    const own = { phone: null, email: 'help@shop.example', hours: null };
+    expect(await frames.frameFor('uk', SETTINGS)).toMatchObject({
+      shopName: 'Тканини',
+      contacts: own,
+    });
+  });
+
+  it('keeps the contacts last read while they cannot be read', async () => {
+    const outage = () => Promise.reject(new Error('unreadable'));
+    saved = () => Promise.resolve({ details: SAVED });
+    await frames.frameFor('uk', SETTINGS);
+    saved = outage;
+    expect((await frames.frameFor('uk', SETTINGS)).contacts.phone).toBe('+380441234567');
+
+    // The same when staff had saved none.
+    saved = () => Promise.resolve({ details: null });
+    await frames.frameFor('uk', SETTINGS);
+    saved = outage;
+    expect((await frames.frameFor('uk', SETTINGS)).contacts.phone).toBe('+380440000000');
   });
 
   it('leaves out contacts the storefront has not been given', async () => {

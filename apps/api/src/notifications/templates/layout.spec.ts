@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { TEST_FRAME } from '../../../test/support/email-frame.js';
-import { button, customerEmail, paragraph, rows, shownPhone, smallPrint } from './layout.js';
+import {
+  button,
+  customerEmail,
+  paragraph,
+  rows,
+  shownPhone,
+  smallPrint,
+  strongParagraph,
+} from './layout.js';
 import type { EmailFrame } from './layout.js';
 
 const LOGO = { url: 'https://shop.example/shop-files/email-logo.png?v=1', width: 960, height: 96 };
@@ -63,6 +71,20 @@ describe('the design of emails to customers (ADR 0062)', () => {
       expect(email.html).not.toContain('<script');
       expect(email.html).not.toContain('""');
     }
+  });
+
+  it('breaks long words, so that a link in a note does not widen the email, but never an amount', () => {
+    const word = 'x'.repeat(300);
+    const breaks = (html: string) =>
+      /style="[^"]*overflow-wrap: anywhere; word-break: break-word;[^"]*">x{300}</.test(html);
+    for (const html of [paragraph(word), strongParagraph(word), smallPrint(word)]) {
+      expect(breaks(html)).toBe(true);
+    }
+    const row = rows([{ label: word, value: '12 345,00 ₴' }]);
+    expect(breaks(row)).toBe(true);
+    expect(row).toMatch(/style="(?![^"]*overflow-wrap)[^"]*white-space: nowrap;">12 345,00 ₴</);
+    const { html } = customerEmail(TEST_FRAME, 'uk', { subject: word, text: [], html: [] });
+    expect(breaks(html)).toBe(true);
   });
 
   it('keeps the line breaks of a text', () => {

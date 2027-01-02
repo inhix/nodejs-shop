@@ -27,21 +27,24 @@ const TIMEOUT_MS = 3_000;
 /**
  * The logo, the shop's name in each language and its contacts, around every email to a customer
  * (ADR 0062). The storefront has the logo and the names (ADR 0045); the contacts are the admin's
- * settings, until their first save the storefront's. Whatever cannot be read is replaced by what
- * the worker knows itself.
+ * settings, until their first save the storefront's. For whatever cannot be read, the last answer
+ * counts, else what the worker knows itself.
  */
 @Injectable()
 export class EmailFrames implements EmailFrameSource {
   private readonly logger = new Logger(EmailFrames.name);
   private parts: EmailFrameParts | undefined;
   private askAgainAt = 0;
+  /** As last read; `null`: staff have saved none yet, `undefined`: not read yet. */
+  private saved: ContactDetails | null | undefined;
 
   constructor(@Inject(ContactDetailsService) private readonly contacts: ContactDetailsService) {}
 
   async frameFor(locale: Locale, settings: FrameSettings): Promise<EmailFrame> {
     const { shopName, replyTo, storefrontUrl } = settings;
     const [parts, saved] = await Promise.all([this.partsOf(storefrontUrl), this.savedContacts()]);
-    const details = saved ?? parts?.contactDetails;
+    // Unknown is not the same as none: the storefront's may be a phone number of long ago.
+    const details = saved === null ? parts?.contactDetails : saved;
     const logo = parts?.logo ?? null;
     return {
       shopName: parts?.names[locale] ?? shopName,
@@ -76,13 +79,13 @@ export class EmailFrames implements EmailFrameSource {
     return this.parts;
   }
 
-  private async savedContacts(): Promise<ContactDetails | null> {
+  private async savedContacts(): Promise<ContactDetails | null | undefined> {
     try {
-      return (await this.contacts.forCustomers()).details;
+      this.saved = (await this.contacts.forCustomers()).details;
     } catch (error) {
       this.logger.warn({ err: error }, 'The saved contacts for emails could not be read');
-      return null;
     }
+    return this.saved;
   }
 }
 

@@ -28,7 +28,8 @@ settings (`GET /api/email-frame`), and keeps the answer for five minutes. The ph
 administrator saved count first (ADR 0053).
 
 **Nothing of this can stop an email.** When the storefront does not answer within 3 seconds, the last answer is
-used, else `SHOP_NAME_UK` and `SUPPORT_EMAIL`; it is asked again after a minute.
+used, else `SHOP_NAME_UK` and `SUPPORT_EMAIL`; it is asked again after a minute. The same goes for the
+saved contacts: when the worker has never read them, only `SUPPORT_EMAIL` is shown, because the storefront's may be out of date.
 
 ## Consequences
 

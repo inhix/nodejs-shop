@@ -43,7 +43,13 @@ const SERIF = "Georgia, 'Times New Roman', serif";
 const WIDTH = 600;
 const LOGO_MAX = { width: 240, height: 48 };
 
-const TEXT_STYLE = `margin: 0 0 16px; font-family: ${SANS}; font-size: 16px; line-height: 24px;`;
+/**
+ * A long word without a break, e.g. a link in a customer's note, would widen the whole email on a
+ * phone. The second is for programs that do not know the first.
+ */
+const BREAK_WORDS = 'overflow-wrap: anywhere; word-break: break-word;';
+
+const TEXT_STYLE = `margin: 0 0 16px; font-family: ${SANS}; font-size: 16px; line-height: 24px; ${BREAK_WORDS}`;
 
 /** The dark colours, `start` before each selector: Outlook on the web marks the page itself. */
 function darkRules(start: string): string {
@@ -65,8 +71,10 @@ const STYLES = `:root { color-scheme: light dark; supported-color-schemes: light
 @media (max-width: 480px) { .e-pad { padding-left: 20px !important; padding-right: 20px !important; } }
 @media (prefers-color-scheme: dark) {
 ${darkRules('')}
-}
-${darkRules('[data-ogsc] ')}`;
+}`;
+
+/** On their own: a program that stumbles over this selector drops the whole block. */
+const OUTLOOK_STYLES = darkRules('[data-ogsc] ');
 
 /** A paragraph; its line breaks stay, e.g. in a customer's note. */
 export function paragraph(text: string): string {
@@ -81,7 +89,7 @@ export function strongParagraph(text: string): string {
 /** What matters less: how long a link works, what to do when it was not you. */
 export function smallPrint(text: string, link?: { url: string; label: string }): string {
   const more = link === undefined ? '' : ` ${textLink(link.url, link.label)}`;
-  return `<p class="e-muted" style="margin: 0 0 12px; font-family: ${SANS}; font-size: 14px; line-height: 21px; color: ${LIGHT.muted};">${lines(text)}${more}</p>`;
+  return `<p class="e-muted" style="margin: 0 0 12px; font-family: ${SANS}; font-size: 14px; line-height: 21px; ${BREAK_WORDS} color: ${LIGHT.muted};">${lines(text)}${more}</p>`;
 }
 
 export function textLink(url: string, label: string): string {
@@ -108,7 +116,7 @@ export function rows(items: readonly EmailRow[]): string {
   const cells = items.map(({ label, value, strong = false }) => {
     const weight = strong ? 'bold' : 'normal';
     return `<tr>
-<td class="e-text e-line" style="${cellStyle(weight)}">${escapeHtml(label)}</td>
+<td class="e-text e-line" style="${cellStyle(weight)} ${BREAK_WORDS}">${escapeHtml(label)}</td>
 <td class="e-text e-line" align="right" style="${cellStyle(weight)} padding-left: 12px; white-space: nowrap;">${escapeHtml(value)}</td>
 </tr>`;
   });
@@ -157,6 +165,9 @@ export function customerEmail(
 <style>
 ${STYLES}
 </style>
+<style>
+${OUTLOOK_STYLES}
+</style>
 </head>
 <body class="e-page" style="margin: 0; padding: 0; background-color: ${LIGHT.page};">
 <table role="presentation" class="e-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${LIGHT.page}" style="background-color: ${LIGHT.page};">
@@ -165,7 +176,7 @@ ${STYLES}
 <table role="presentation" class="e-card" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${LIGHT.card}" style="max-width: ${String(WIDTH)}px; background-color: ${LIGHT.card};">
 ${header(frame)}
 <tr><td class="e-pad" align="left" style="padding: 32px 40px 16px;">
-<h1 class="e-text" style="margin: 0 0 20px; font-family: ${SERIF}; font-size: 24px; line-height: 32px; font-weight: bold; color: ${LIGHT.text};">${escapeHtml(subject)}</h1>
+<h1 class="e-text" style="margin: 0 0 20px; font-family: ${SERIF}; font-size: 24px; line-height: 32px; font-weight: bold; ${BREAK_WORDS} color: ${LIGHT.text};">${escapeHtml(subject)}</h1>
 ${html.join('\n')}
 </td></tr>
 ${footer(frame)}
@@ -186,7 +197,7 @@ function header({ logo, shopName, shopUrl }: EmailFrame): string {
   const url = escapeHtml(shopUrl);
   const name = escapeHtml(shopName);
   if (logo === null) {
-    return `<tr><td class="e-pad e-line" align="left" style="padding: 24px 40px; border-bottom: 1px solid ${LIGHT.line};"><a class="e-text" href="${url}" style="font-family: ${SERIF}; font-size: 22px; line-height: 28px; font-weight: bold; color: ${LIGHT.text}; text-decoration: none;">${name}</a></td></tr>`;
+    return `<tr><td class="e-pad e-line" align="left" style="padding: 24px 40px; border-bottom: 1px solid ${LIGHT.line};"><a class="e-text" href="${url}" style="font-family: ${SERIF}; font-size: 22px; line-height: 28px; font-weight: bold; ${BREAK_WORDS} color: ${LIGHT.text}; text-decoration: none;">${name}</a></td></tr>`;
   }
   const scale = Math.min(1, LOGO_MAX.width / logo.width, LOGO_MAX.height / logo.height);
   const width = Math.max(1, Math.round(logo.width * scale));
@@ -205,7 +216,7 @@ function footer({ shopName, shopUrl, contacts }: EmailFrame): string {
     textLink(`mailto:${contacts.email}`, contacts.email),
     ...(contacts.hours === null ? [] : [lines(contacts.hours)]),
   ];
-  return `<tr><td class="e-pad e-muted e-line" align="left" style="padding: 20px 40px 28px; border-top: 1px solid ${LIGHT.line}; font-family: ${SANS}; font-size: 14px; line-height: 24px; color: ${LIGHT.muted};">${entries.join('<br>\n')}</td></tr>`;
+  return `<tr><td class="e-pad e-muted e-line" align="left" style="padding: 20px 40px 28px; border-top: 1px solid ${LIGHT.line}; font-family: ${SANS}; font-size: 14px; line-height: 24px; ${BREAK_WORDS} color: ${LIGHT.muted};">${entries.join('<br>\n')}</td></tr>`;
 }
 
 function footerText({ shopName, shopUrl, contacts }: EmailFrame): string[] {

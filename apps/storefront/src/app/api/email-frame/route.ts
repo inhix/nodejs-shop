@@ -8,8 +8,9 @@ import { shopName } from '../../../site/shop-name';
 export const dynamic = 'force-dynamic';
 
 /**
- * The worker's question what surrounds its emails (`EMAIL_FRAME_PATH`, ADR 0062). All of it is on
- * the shop's pages anyway, so it asks for no secret.
+ * The worker's question what surrounds its emails (`EMAIL_FRAME_PATH`, ADR 0062). It asks for no
+ * secret, because all of it is meant for customers. The contacts are those of the settings: the
+ * shop's pages no longer show them once an administrator has saved others.
  */
 export async function GET(): Promise<Response> {
   const [uk, en, ru] = await Promise.all([shopName('uk'), shopName('en'), shopName('ru')]);
