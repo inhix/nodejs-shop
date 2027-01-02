@@ -6,7 +6,7 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { supportMessageReceived } from './support.events.js';
-import { supportMessages } from './support.schema.js';
+import { supportMessages, supportRequests } from './support.schema.js';
 
 /** How long a message is kept (#695); the privacy policy says it too. */
 export const SUPPORT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -20,7 +20,7 @@ export class SupportMessagesService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
-  /** Stores the message; the email to the shop follows from the queue. */
+  /** Stores the message as a request to staff; the email to the shop follows from the queue. */
   async receive(request: SupportMessageRequest): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [row] = await tx
@@ -28,6 +28,7 @@ export class SupportMessagesService {
         .values({ ...request, orderNumber: request.orderNumber ?? null })
         .returning({ id: supportMessages.id });
       if (row === undefined) throw new Error('The message was not stored');
+      await tx.insert(supportRequests).values({ kind: 'message', messageId: row.id });
       await this.outbox.write(
         supportMessageReceived,
         { aggregateType: 'support_message', aggregateId: row.id, payload: { messageId: row.id } },
@@ -42,8 +43,8 @@ export class SupportMessagesService {
   }
 
   /**
-   * Deletes up to `limit` messages older than `SUPPORT_RETENTION_MS`; returns how many. By ID: a
-   * UUIDv7 starts with its time, so this needs no index.
+   * Deletes up to `limit` messages older than `SUPPORT_RETENTION_MS`, with their requests; returns
+   * how many. By ID: a UUIDv7 starts with its time, so this needs no index.
    */
   async deleteOld(limit: number): Promise<number> {
     const batch = this.db

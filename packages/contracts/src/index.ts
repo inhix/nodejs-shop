@@ -44,6 +44,7 @@ export * from './settings/languages.js';
 export * from './settings/opening-hours.js';
 export * from './settings/pages.js';
 export * from './support/support-messages.js';
+export * from './support/support-requests.js';
 export * from './cart/cart.js';
 export * from './inventory/stock.js';
 export * from './users/users.js';

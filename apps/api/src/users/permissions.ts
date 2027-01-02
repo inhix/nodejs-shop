@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   'reports:read',
   /** Change what the whole shop shows: social media and messenger links (#685). Administrators only. */
   'settings:write',
+  /** See what customers sent, take it and finish it (#820). */
+  'support:write',
   /** Ask the helper in the admin panel (#549). Each question costs money. */
   'assistant:use',
   /** Send requests to the developer through the helper (#549). Administrators only. */
@@ -49,6 +51,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'orders:write',
     // Running promotions is part of running the shop (#271, decision 7).
     'discounts:write',
+    // Everybody who works in the shop answers its customers (#620, Q4).
+    'support:write',
     'assistant:use',
   ],
   admin: PERMISSIONS,
