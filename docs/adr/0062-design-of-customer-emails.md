@@ -27,8 +27,14 @@ text. It keeps a white ground in dark mode: dark letters on a dark ground would 
 settings (`GET /api/email-frame`), and keeps the answer for five minutes. The phone, email and opening hours an
 administrator saved count first (ADR 0053).
 
+**Emails about an order list its products with their photos**: the one the shop shows now, the variant's own or the
+product's first; none when the product is deleted. A photo's other copies are WebP, which Outlook on Windows does
+not show, and the original may have 10 MB, so the worker also makes a square JPEG of 160 px (`{uuid}-email.jpg`,
+ADR 0027). Until a photo has it (`photo_sizes.email_copy`), the product is listed without a photo.
+
 **Nothing of this can stop an email.** When the storefront does not answer within 3 seconds, the last answer is
-used, else `SHOP_NAME_UK` and `SUPPORT_EMAIL`; it is asked again after a minute.
+used, else `SHOP_NAME_UK` and `SUPPORT_EMAIL`; it is asked again after a minute. Photos that cannot be read are
+left out.
 
 ## Consequences
 
@@ -36,6 +42,11 @@ used, else `SHOP_NAME_UK` and `SUPPORT_EMAIL`; it is asked again after a minute.
   shop, so it shows the new one too, or only the name when the file is gone.
 - The address of the logo is the shop's own, without anything about the recipient, so the shop does not learn
   who opened an email.
+- After this release the worker makes the copies of every photo again, newest first, because the JPEG is part of
+  the set (`PHOTO_SIZES_VERSION` 3). The older copies stay in use meanwhile.
+- After going back to the version before, its nightly sweep deletes the JPEGs, which it does not know. Emails sent
+  by then lose their photos, and so do new ones after updating again, until `photo_sizes.version` of the
+  products' photos is set to 2.
 - An emailed page cannot be tested like a web page: a change of the design has to be looked at in real mail
   programs.
 - The colours are written in two places, here and in `packages/ui/src/styles.css`.

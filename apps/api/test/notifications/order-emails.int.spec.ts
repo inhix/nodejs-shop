@@ -7,7 +7,14 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import {
+  categories,
+  photoSizes,
+  productImages,
+  products,
+  productVariants,
+} from '../../src/catalog/catalog.schema.js';
+import { EmailPhotosReader } from '../../src/catalog/email-photos.reader.js';
 import { parseConfig } from '../../src/config/config.js';
 import { EmailSendError } from '../../src/notifications/email-sender.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
@@ -55,6 +62,7 @@ import { shipments } from '../../src/shipping/shipping.schema.js';
 import { orders, orderStatusHistory } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
+import { OBJECT_STORAGE } from '../../src/platform/storage/object-storage.js';
 import type { OrderEventPayload } from '../../src/orders/orders.events.js';
 import { TokenSealer } from '../../src/platform/sealed-token.js';
 import { newSecretToken } from '../../src/platform/secret-token.js';
@@ -118,7 +126,11 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     return new OrderPlacedEmailJob(emailsWith(emailSender, configured));
   }
 
-  function emailsWith(emailSender: EmailSender | undefined, configured = true) {
+  function emailsWith(
+    emailSender: EmailSender | undefined,
+    configured = true,
+    photos: Pick<EmailPhotosReader, 'photosOf'> = photosReader(),
+  ) {
     return new OrderEmails(
       new EmailService(
         database.db,
@@ -137,7 +149,12 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       app.get(OrdersService),
       sealer,
       new AccountContactReader(database.db),
+      photos,
     );
+  }
+
+  function photosReader() {
+    return new EmailPhotosReader(database.db, app.get(OBJECT_STORAGE));
   }
 
   /** A placed order: a guest's (with its sealed token) or a signed-in customer's. */
@@ -217,7 +234,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         tx,
       ),
     );
-    return { orderId: order.id, token };
+    return { orderId: order.id, token, productId: product?.id ?? '', variantId: variant?.id ?? '' };
   }
 
   /** An order moved step by step, as the database allows, to where the state machine can take it. */
@@ -302,6 +319,72 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     });
     const row = await rowFor(envelope.eventId);
     expect(JSON.stringify(row)).not.toContain('olena@');
+  });
+
+  describe('photos of the ordered products (ADR 0062)', () => {
+    /** A photo of the product, or of one variant; `ready`: with its copy for emails. */
+    async function photo(
+      productId: string,
+      { variantId = null, sortOrder = 0, ready = true }: PhotoOptions = {},
+    ) {
+      const key = `products/${productId}/${randomUUID()}.png`;
+      const { db } = database;
+      await db.insert(productImages).values({ productId, variantId, s3Key: key, sortOrder });
+      await db.insert(photoSizes).values({ originalKey: key, widths: [160], emailCopy: ready });
+      return `${UNUSED_STORAGE.ASSETS_BASE_URL}/${key.replace('.png', '-email.jpg')}`;
+    }
+
+    interface PhotoOptions {
+      variantId?: string | null;
+      sortOrder?: number;
+      ready?: boolean;
+    }
+
+    const shownFor = async (variantId: string) =>
+      (await photosReader().photosOf([variantId])).get(variantId);
+
+    it('sends the product’s first photo, or the variant’s own, never another variant’s', async () => {
+      const { orderId, productId, variantId } = await placed();
+      const [other] = await database.db
+        .insert(productVariants)
+        .values({ productId, sku: `SKU-${randomUUID()}`, priceAmount: 45_000 })
+        .returning();
+      await photo(productId, { variantId: other?.id ?? '', sortOrder: 0 });
+      expect(await shownFor(variantId)).toBeUndefined();
+      await photo(productId, { sortOrder: 2 });
+      const first = await photo(productId, { sortOrder: 1 });
+
+      await job.handle(event(orderId));
+      expect(sender.sent[0]?.html).toContain(`<img src="${first}"`);
+
+      const own = await photo(productId, { variantId, sortOrder: 3 });
+      expect(await shownFor(variantId)).toBe(own);
+    });
+
+    it('shows none of a deleted product, nor one without its copy for emails', async () => {
+      const waiting = await placed();
+      await photo(waiting.productId, { ready: false });
+      expect(await shownFor(waiting.variantId)).toBeUndefined();
+
+      const gone = await placed();
+      const url = await photo(gone.productId);
+      expect(await shownFor(gone.variantId)).toBe(url);
+      await database.db
+        .update(products)
+        .set({ deletedAt: new Date() })
+        .where(eq(products.id, gone.productId));
+      expect(await shownFor(gone.variantId)).toBeUndefined();
+    });
+
+    it('sends the email without photos when they cannot be read', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { orderId } = await placed();
+      const photosOf = () => Promise.reject(new Error('the catalog is down'));
+      await new OrderPlacedEmailJob(emailsWith(sender, true, { photosOf })).handle(event(orderId));
+      expect(sender.sent).toHaveLength(1);
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ orderId }), expect.any(String));
+      warn.mockRestore();
+    });
   });
 
   it.each([

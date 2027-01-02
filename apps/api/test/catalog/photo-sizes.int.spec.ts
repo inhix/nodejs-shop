@@ -15,7 +15,12 @@ import {
 import { ImageSweepJob } from '../../src/catalog/image-sweep.job.js';
 import { ImageUploadsService } from '../../src/catalog/image-uploads.service.js';
 import { PhotoSizesJob } from '../../src/catalog/photo-sizes.job.js';
-import { PHOTO_SIZES_VERSION, photoLinks, photoSizeKey } from '../../src/catalog/photo-sizes.js';
+import {
+  emailPhotoKey,
+  PHOTO_SIZES_VERSION,
+  photoLinks,
+  photoSizeKey,
+} from '../../src/catalog/photo-sizes.js';
 import type { ObjectStorage } from '../../src/platform/storage/object-storage.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -114,6 +119,21 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
       expect([made.format, made.width, made.height]).toEqual(['webp', 600, 400]);
       expect(await objects.read(key)).toEqual(new Uint8Array(picture));
     }
+  });
+
+  it('makes the one for emails of products’ photos only (ADR 0062)', async () => {
+    const [product, category] = [await productPhoto(), await categoryPhoto()];
+    await job.handle();
+    const response = await fetch(objects.publicUrl(emailPhotoKey(product)));
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    expect(await exist([emailPhotoKey(category)])).toEqual([false]);
+    const rows = await database.db.select().from(photoSizes);
+    expect(new Map(rows.map((row) => [row.originalKey, row.emailCopy]))).toEqual(
+      new Map([
+        [product, true],
+        [category, false],
+      ]),
+    );
   });
 
   it('makes each only once', async () => {
@@ -293,6 +313,7 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
 
     await new ImageUploadsService(database.db, objects).deletePhoto(gone);
 
+    expect(await exist([emailPhotoKey(gone), emailPhotoKey(kept)])).toEqual([false, true]);
     expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false]);
     expect(await widthsOf(gone)).toBeUndefined();
     expect(await exist([kept, ...copies(kept)])).toEqual([true, true, true, true]);
@@ -313,6 +334,8 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     await sweep.sweep(new Date(Date.now() + 2 * DAY_MS));
     expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false]);
     expect(await widthsOf(gone)).toBeUndefined();
+    const ofProducts = [emailPhotoKey(gone), emailPhotoKey(used[0] ?? '')];
+    expect(await exist(ofProducts)).toEqual([false, true]);
     for (const key of used) {
       expect(await exist([key, ...copies(key)])).toEqual([true, true, true, true]);
       expect(await widthsOf(key)).toEqual([160, 400, 600]);

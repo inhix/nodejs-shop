@@ -98,21 +98,43 @@ export function button(url: string, label: string): string {
 
 export interface EmailRow {
   readonly label: string;
-  readonly value: string;
+  /** On the right, e.g. an amount. */
+  readonly value?: string;
   /** The sum at the end. */
   readonly strong?: boolean;
+  /** A square photo on the left. The label beside it names it, so it has no text of its own. */
+  readonly photo?: string | undefined;
 }
 
-/** Labels on the left, amounts on the right, a line under each. */
-export function rows(items: readonly EmailRow[]): string {
-  const cells = items.map(({ label, value, strong = false }) => {
+/** Shown size of a photo in a row; its file is larger, for sharp screens. */
+const PHOTO = 64;
+
+/** Labels on the left, amounts on the right, a line under each; `last`: a gap follows. */
+export function rows(items: readonly EmailRow[], last = true): string {
+  // The names stay in line when only some have a photo.
+  const withPhotos = items.some(({ photo }) => photo !== undefined);
+  const cells = items.map(({ label, value, strong = false, photo }) => {
     const weight = strong ? 'bold' : 'normal';
-    return `<tr>
-<td class="e-text e-line" style="${cellStyle(weight)}">${escapeHtml(label)}</td>
-<td class="e-text e-line" align="right" style="${cellStyle(weight)} padding-left: 12px; white-space: nowrap;">${escapeHtml(value)}</td>
-</tr>`;
+    const picture =
+      photo === undefined
+        ? '&nbsp;'
+        : `<img src="${escapeHtml(photo)}" alt="" width="${String(PHOTO)}" height="${String(PHOTO)}" style="display: block; border: 0;">`;
+    const cell = [
+      ...(withPhotos
+        ? [
+            `<td class="e-line" width="${String(PHOTO + 16)}" style="${cellStyle('normal')}">${picture}</td>`,
+          ]
+        : []),
+      `<td class="e-text e-line" style="${cellStyle(weight)}">${escapeHtml(label)}</td>`,
+      ...(value === undefined
+        ? []
+        : [
+            `<td class="e-text e-line" align="right" style="${cellStyle(weight)} padding-left: 12px; white-space: nowrap;">${escapeHtml(value)}</td>`,
+          ]),
+    ];
+    return `<tr>\n${cell.join('\n')}\n</tr>`;
   });
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 24px; border-collapse: collapse;">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 ${last ? '24px' : '0'}; border-collapse: collapse;">
 ${cells.join('\n')}
 </table>`;
 }

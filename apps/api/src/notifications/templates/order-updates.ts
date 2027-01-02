@@ -1,18 +1,23 @@
 import type { OrderEmailContext } from '../order-emails.service.js';
 import { formatMoney, greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
-import { button, customerEmail, paragraph, smallPrint } from './layout.js';
+import { button, customerEmail, paragraph, rows, smallPrint } from './layout.js';
+import { orderLines } from './order-lines.js';
 import { ORDER_UPDATE_TEXTS } from './order-update-texts.js';
 import type { ExcessCause, OrderUpdate, OrderUpdateTexts } from './order-update-texts.js';
 
-/** Greeting, the update's paragraphs and any `more`, the order link and a sign-off, as text and HTML. */
+/**
+ * Greeting, the update's paragraphs and any `more`, the order link, what was ordered (without prices)
+ * and a sign-off, as text and HTML.
+ */
 function orderUpdate(
   context: OrderEmailContext,
-  { subject, paragraphs }: OrderUpdate,
+  { subject, paragraphs, listItems = true }: OrderUpdate & { readonly listItems?: boolean },
   ...more: readonly string[]
 ): RenderedEmail {
   const t = ORDER_UPDATE_TEXTS[context.locale];
   const all = [...paragraphs, ...more];
+  const lines = listItems ? orderLines(context) : [];
   const hello = greeting(context.locale, context.firstName);
   return customerEmail(context.frame, context.locale, {
     subject,
@@ -23,6 +28,7 @@ function orderUpdate(
       `${t.view}: ${context.orderUrl}`,
       ...(context.guestWithoutToken ? [t.guestNoToken] : []),
       '',
+      ...(listItems ? [`${t.items}:`, ...lines.map(({ label }) => `- ${label}`), ''] : []),
       t.thanks,
     ],
     html: [
@@ -30,6 +36,7 @@ function orderUpdate(
       ...all.map(paragraph),
       button(context.orderUrl, t.view),
       ...(context.guestWithoutToken ? [smallPrint(t.guestNoToken)] : []),
+      ...(listItems ? [rows(lines.map(({ label, photo }) => ({ label, photo })))] : []),
       paragraph(t.thanks),
     ],
   });
@@ -112,7 +119,9 @@ export function renderExcessPayment(
 ): RenderedEmail {
   const amount = money(context, payment.amount);
   const cause = excessCause(context, payment.reason);
-  return orderUpdate(context, textsOf(context).excess(context.order.number, amount, cause));
+  const update = textsOf(context).excess(context.order.number, amount, cause);
+  // Only the payment goes back: a list of the goods would read as if they did.
+  return orderUpdate(context, { ...update, listItems: false });
 }
 
 function excessCause(context: OrderEmailContext, reason: string | null): ExcessCause {

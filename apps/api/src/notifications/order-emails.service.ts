@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ORDER_STATUSES } from '@shop/contracts';
 import type { Locale, Order, OrderStatus } from '@shop/contracts';
 
+import { EmailPhotosReader } from '../catalog/email-photos.reader.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { storefrontLink } from '../platform/storefront-link.js';
@@ -38,6 +39,8 @@ export type OrderEmailTemplate = keyof typeof TRUE_IN;
 /** What every customer order email knows (ADR 0023). */
 export interface OrderEmailContext {
   readonly frame: EmailFrame;
+  /** The products' photos, by variant; one without is listed without. */
+  readonly photos: ReadonlyMap<string, string>;
   readonly order: Order;
   readonly locale: Locale;
   /** `null` unless the address is confirmed (`isConfirmed`). */
@@ -65,6 +68,7 @@ export class OrderEmails {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(GUEST_TOKEN_OPENER) private readonly sealer: TokenSealer,
     @Inject(AccountContactReader) private readonly accounts: AccountContactReader,
+    @Inject(EmailPhotosReader) private readonly photos: Pick<EmailPhotosReader, 'photosOf'>,
   ) {}
 
   /**
@@ -97,7 +101,7 @@ export class OrderEmails {
         : this.sealer.open(found.sealedToken.sealed, found.sealedToken.context);
     const base = storefrontLink(storefront, found.locale, `/orders/${found.order.id}`);
     const confirmed = await this.isConfirmed(found);
-    const context: Omit<OrderEmailContext, 'frame'> = {
+    const context: Omit<OrderEmailContext, 'frame' | 'photos'> = {
       order: found.order,
       locale: found.locale,
       firstName: confirmed ? found.firstName : null,
@@ -110,8 +114,19 @@ export class OrderEmails {
       template,
       locale: found.locale,
       to: found.email,
-      render: (frame) => render({ ...context, frame }),
+      render: async (frame) =>
+        render({ ...context, frame, photos: await this.photosFor(found.order) }),
     });
+  }
+
+  /** An email does not wait for its pictures: without them it still says everything. */
+  private async photosFor({ id, items }: Order): Promise<ReadonlyMap<string, string>> {
+    try {
+      return await this.photos.photosOf(items.map(({ variantId }) => variantId));
+    } catch (error) {
+      this.logger.warn({ err: error, orderId: id }, 'The photos for an email could not be read');
+      return new Map();
+    }
   }
 
   /**

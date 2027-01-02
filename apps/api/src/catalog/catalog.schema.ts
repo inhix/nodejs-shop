@@ -19,6 +19,7 @@ import type {
 } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   customType,
   date,
@@ -370,6 +371,8 @@ export const photoSizes = pgTable(
     startedAt: timestamp({ withTimezone: true }),
     /** Which set of sizes was made; under `PHOTO_SIZES_VERSION` they are made again (#715). */
     version: integer().notNull().default(1),
+    /** Whether a product's photo has its small JPEG for emails (ADR 0062). */
+    emailCopy: boolean().notNull().default(false),
     ...timestamps(),
   },
   (table) => [check('photo_sizes_widths_positive', sql`0 < ALL(${table.widths})`)],
