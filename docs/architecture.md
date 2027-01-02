@@ -812,6 +812,8 @@ never personal data: consumers read the current state through the owning module'
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 The records of emails (`email_messages`) are deleted after 90 days (`notifications.delete_old_emails`).
+Emails to customers have the shop's design; the worker asks the storefront for the logo and the names, and the
+`settings` module for the contacts (ADR 0062).
 
 The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list

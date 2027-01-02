@@ -42,11 +42,12 @@ export class EmailVerificationJob implements JobHandler<EventEnvelope<{ userId: 
       to: pending.email,
       // Late, the person has asked again or moved on; the link would live no longer either.
       link: { requestedAt: data.occurredAt, usefulForMs: VERIFICATION_LINK_MS },
-      render: async () => {
+      render: async (frame) => {
         const issued = await this.verification.issueToken(userId);
         // Verified between the check and now: the retry finds nothing to send.
         if (issued === undefined) throw new Error(`User ${userId} needs no verification email`);
         return renderEmailVerification({
+          frame,
           locale: issued.locale,
           verifyUrl: storefrontLink(
             storefront,

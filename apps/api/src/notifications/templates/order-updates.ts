@@ -1,6 +1,7 @@
 import type { OrderEmailContext } from '../order-emails.service.js';
-import { escapeHtml, formatMoney, greeting, htmlLayout } from './format.js';
+import { formatMoney, greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { button, customerEmail, paragraph, smallPrint } from './layout.js';
 import { ORDER_UPDATE_TEXTS } from './order-update-texts.js';
 import type { ExcessCause, OrderUpdate, OrderUpdateTexts } from './order-update-texts.js';
 
@@ -12,27 +13,26 @@ function orderUpdate(
 ): RenderedEmail {
   const t = ORDER_UPDATE_TEXTS[context.locale];
   const all = [...paragraphs, ...more];
-  const text = [
-    greeting(context.locale, context.firstName),
-    '',
-    ...all.flatMap((paragraph) => [paragraph, '']),
-    `${t.view}: ${context.orderUrl}`,
-    ...(context.guestWithoutToken ? [t.guestNoToken] : []),
-    '',
-    t.thanks,
-  ].join('\n');
-  const html = htmlLayout(
-    context.locale,
+  const hello = greeting(context.locale, context.firstName);
+  return customerEmail(context.frame, context.locale, {
     subject,
-    [
-      `<p>${escapeHtml(greeting(context.locale, context.firstName))}</p>`,
-      ...all.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`),
-      `<p><a href="${escapeHtml(context.orderUrl)}">${escapeHtml(t.view)}</a></p>`,
-      ...(context.guestWithoutToken ? [`<p>${escapeHtml(t.guestNoToken)}</p>`] : []),
-      `<p>${escapeHtml(t.thanks)}</p>`,
-    ].join('\n'),
-  );
-  return { subject, text, html };
+    text: [
+      hello,
+      '',
+      ...all.flatMap((text) => [text, '']),
+      `${t.view}: ${context.orderUrl}`,
+      ...(context.guestWithoutToken ? [t.guestNoToken] : []),
+      '',
+      t.thanks,
+    ],
+    html: [
+      paragraph(hello),
+      ...all.map(paragraph),
+      button(context.orderUrl, t.view),
+      ...(context.guestWithoutToken ? [smallPrint(t.guestNoToken)] : []),
+      paragraph(t.thanks),
+    ],
+  });
 }
 
 const money = (context: OrderEmailContext, amount: number) =>

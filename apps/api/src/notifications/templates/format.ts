@@ -57,7 +57,10 @@ export function formatKyivTime(iso: string, locale: Locale): string {
   }).format(new Date(iso));
 }
 
-/** The one HTML frame every email shares: plain, readable in any client. `body` is trusted HTML. */
+/**
+ * The HTML frame of emails to the shop's own staff: plain, readable in any client. Customers' have the
+ * shop's design (`layout.ts`). `body` is trusted HTML.
+ */
 export function htmlLayout(locale: Locale, title: string, body: string): string {
   return `<!DOCTYPE html>
 <html lang="${locale}">

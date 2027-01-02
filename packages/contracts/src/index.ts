@@ -41,6 +41,7 @@ export * from './catalog/back-in-stock.js';
 export * from './settings/contact-links.js';
 export * from './settings/info-line.js';
 export * from './settings/languages.js';
+export * from './settings/email-frame.js';
 export * from './settings/pages.js';
 export * from './support/support-messages.js';
 export * from './cart/cart.js';

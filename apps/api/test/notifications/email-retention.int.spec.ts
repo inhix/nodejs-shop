@@ -18,6 +18,7 @@ import { emailMessages } from '../../src/notifications/notifications.schema.js';
 import type { EmailStatus } from '../../src/notifications/notifications.schema.js';
 import { OUTBOX_RETENTION_MS } from '../../src/platform/outbox/outbox-retention.job.js';
 import { DEFAULT_JOB_OPTIONS } from '../../src/platform/queue/queues.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -31,7 +32,7 @@ describe('deleting old email records (#476 U10; real Postgres)', () => {
   beforeAll(async () => {
     database = await createTestDatabase();
     // Email is off here: old records go all the same.
-    job = new EmailRetentionJob(new EmailService(database.db, undefined, undefined));
+    job = new EmailRetentionJob(new EmailService(database.db, undefined, undefined, TEST_FRAMES));
   });
 
   afterEach(async () => {

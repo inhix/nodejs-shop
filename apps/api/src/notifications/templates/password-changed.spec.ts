@@ -1,10 +1,12 @@
 import { LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import { renderPasswordChanged } from './password-changed.js';
 
 describe('password changed email', () => {
   const input = {
+    frame: TEST_FRAME,
     locale: 'uk' as const,
     firstName: 'Олена',
     change: 'changed' as const,

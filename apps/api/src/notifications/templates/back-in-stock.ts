@@ -1,9 +1,12 @@
 import type { Locale, VariantAttributes } from '@shop/contracts';
 
-import { escapeHtml, greeting, htmlLayout } from './format.js';
+import { greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { button, customerEmail, paragraph, smallPrint, strongParagraph } from './layout.js';
+import type { EmailFrame } from './layout.js';
 
 export interface BackInStockInput {
+  readonly frame: EmailFrame;
   readonly locale: Locale;
   readonly productName: string;
   readonly attributes: VariantAttributes;
@@ -44,23 +47,20 @@ const TEXT = {
 
 /** "It is back in stock" (`catalog.back_in_stock`), without a name: nobody confirmed the address. */
 export function renderBackInStock(input: BackInStockInput): RenderedEmail {
-  const { locale, productName, attributes, productUrl, stopUrl } = input;
+  const { frame, locale, productName, attributes, productUrl, stopUrl } = input;
   const t = TEXT[locale];
-  const subject = t.subject(productName);
   const hello = greeting(locale, null);
   const item = [productName, ...Object.values(attributes)].join(', ');
-  const text = [hello, '', t.body, item, productUrl, '', t.hurry, '', t.once, t.stop, stopUrl].join(
-    '\n',
-  );
-  const html = htmlLayout(
-    locale,
-    subject,
-    `<p>${escapeHtml(hello)}</p>
-<p>${escapeHtml(t.body)}</p>
-<p><strong>${escapeHtml(item)}</strong></p>
-<p><a href="${escapeHtml(productUrl)}">${escapeHtml(t.button)}</a></p>
-<p>${escapeHtml(t.hurry)}</p>
-<p style="color: #555;">${escapeHtml(t.once)} ${escapeHtml(t.stop)} <a href="${escapeHtml(stopUrl)}">${escapeHtml(t.stopButton)}</a></p>`,
-  );
-  return { subject, text, html };
+  return customerEmail(frame, locale, {
+    subject: t.subject(productName),
+    text: [hello, '', t.body, item, productUrl, '', t.hurry, '', t.once, t.stop, stopUrl],
+    html: [
+      paragraph(hello),
+      paragraph(t.body),
+      strongParagraph(item),
+      button(productUrl, t.button),
+      paragraph(t.hurry),
+      smallPrint(`${t.once} ${t.stop}`, { url: stopUrl, label: t.stopButton }),
+    ],
+  });
 }

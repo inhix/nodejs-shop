@@ -1,14 +1,8 @@
 import { lineName } from '../../orders/line-name.js';
 import type { OrderEmailContext } from '../order-emails.service.js';
-import {
-  escapeHtml,
-  formatKyivTime,
-  formatLineQuantity,
-  formatMoney,
-  greeting,
-  htmlLayout,
-} from './format.js';
+import { formatKyivTime, formatLineQuantity, formatMoney, greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { button, customerEmail, paragraph, rows, smallPrint } from './layout.js';
 
 export type OrderPlacedInput = OrderEmailContext;
 
@@ -88,56 +82,52 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const delivery =
     order.delivery === null ? null : `${order.delivery.name}, ${order.delivery.city}`;
 
-  const text = [
-    greeting(locale, input.firstName),
-    '',
-    t.received(order.number),
-    '',
-    `${t.items}:`,
-    ...order.items.map(
-      (item) =>
-        `- ${lineName(item, locale)} ${formatLineQuantity(item.measure, item.quantity, locale)}: ${money(item.lineTotal)}`,
-    ),
-    '',
-    ...totals.map(([label, value]) => `${label}: ${value}`),
-    '',
-    ...(delivery === null ? [] : [`${t.delivery}: ${delivery}`, '']),
-    ...(input.customerNote === null ? [] : [`${t.note}: ${input.customerNote}`, '']),
-    payment,
-    '',
-    `${t.view}: ${input.orderUrl}`,
-    ...(input.guestWithoutToken ? [t.guestNoToken] : []),
-    '',
-    t.thanks,
-  ].join('\n');
+  const items = order.items.map((item) => ({
+    label: `${lineName(item, locale)} ${formatLineQuantity(item.measure, item.quantity, locale)}`,
+    value: money(item.lineTotal),
+  }));
+  const hello = greeting(locale, input.firstName);
+  const note = input.customerNote === null ? null : `${t.note}: ${input.customerNote}`;
+  const where = delivery === null ? null : `${t.delivery}: ${delivery}`;
 
-  const rows = order.items
-    .map(
-      (item) =>
-        `<tr><td style="padding: 4px 0;">${escapeHtml(lineName(item, locale))} ${escapeHtml(formatLineQuantity(item.measure, item.quantity, locale))}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(money(item.lineTotal))}</td></tr>`,
-    )
-    .join('\n');
-  const totalRows = totals
-    .map(
-      ([label, value], index) =>
-        `<tr${index === totals.length - 1 ? ' style="font-weight: bold;"' : ''}><td style="padding: 4px 0;">${escapeHtml(label)}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(value)}</td></tr>`,
-    )
-    .join('\n');
-  const html = htmlLayout(
-    locale,
-    t.subject(order.number),
-    `<p>${escapeHtml(greeting(locale, input.firstName))}</p>
-<p>${escapeHtml(t.received(order.number))}</p>
-<table style="width: 100%; border-collapse: collapse;">
-${rows}
-${totalRows}
-</table>
-${delivery === null ? '' : `<p>${escapeHtml(t.delivery)}: ${escapeHtml(delivery)}</p>`}
-${input.customerNote === null ? '' : `<p style="white-space: pre-wrap;">${escapeHtml(t.note)}: ${escapeHtml(input.customerNote)}</p>`}
-<p>${escapeHtml(payment)}</p>
-<p><a href="${escapeHtml(input.orderUrl)}">${escapeHtml(t.view)}</a></p>
-${input.guestWithoutToken ? `<p>${escapeHtml(t.guestNoToken)}</p>` : ''}
-<p>${escapeHtml(t.thanks)}</p>`,
-  );
-  return { subject: t.subject(order.number), text, html };
+  return customerEmail(input.frame, locale, {
+    subject: t.subject(order.number),
+    text: [
+      hello,
+      '',
+      t.received(order.number),
+      '',
+      `${t.items}:`,
+      ...items.map(({ label, value }) => `- ${label}: ${value}`),
+      '',
+      ...totals.map(([label, value]) => `${label}: ${value}`),
+      '',
+      ...(where === null ? [] : [where, '']),
+      ...(note === null ? [] : [note, '']),
+      payment,
+      '',
+      `${t.view}: ${input.orderUrl}`,
+      ...(input.guestWithoutToken ? [t.guestNoToken] : []),
+      '',
+      t.thanks,
+    ],
+    html: [
+      paragraph(hello),
+      paragraph(t.received(order.number)),
+      paragraph(payment),
+      button(input.orderUrl, t.view),
+      ...(input.guestWithoutToken ? [smallPrint(t.guestNoToken)] : []),
+      rows([
+        ...items,
+        ...totals.map(([label, value], index) => ({
+          label,
+          value,
+          strong: index === totals.length - 1,
+        })),
+      ]),
+      ...(where === null ? [] : [paragraph(where)]),
+      ...(note === null ? [] : [paragraph(note)]),
+      paragraph(t.thanks),
+    ],
+  });
 }

@@ -10,7 +10,7 @@ import { entriesIn } from './folder';
 import { pictureSize } from './picture-size';
 import type { PictureFormat, PictureSize } from './picture-size';
 
-export type ShopPictureName = 'logo' | 'icon' | 'share';
+export type ShopPictureName = 'logo' | 'icon' | 'share' | 'email-logo';
 
 export interface ShopPicture extends PictureSize {
   /** Its address without the origin; changes with the file, so browsers may keep it for good. */
@@ -46,6 +46,8 @@ const RULES: Record<ShopPictureName, Rule> = {
     wrongSize: ({ width, height }) =>
       width >= 600 && height >= 315 ? undefined : 'must be at least 600 × 315 pixels',
   },
+  // Gmail and Outlook show no SVG (ADR 0062).
+  'email-logo': { formats: ['png'], maxBytes: 200 * KILOBYTE, wrongSize: () => undefined },
 };
 
 const MIN_PNG_ICON = 180;
@@ -82,7 +84,7 @@ export function readShopFiles(directory: string): ShopFiles {
 function readPictures(directory: string, files: readonly string[], issues: string[]): ShopPictures {
   const pictures: ShopPictures = {};
   for (const file of files) {
-    const [, name, format] = /^(logo|icon|share)\.(svg|png|jpg)$/.exec(file) ?? [];
+    const [, name, format] = /^(logo|icon|share|email-logo)\.(svg|png|jpg)$/.exec(file) ?? [];
     const rule = RULES[name as ShopPictureName] as Rule | undefined;
     if (!rule?.formats.includes(format as PictureFormat)) {
       issues.push(`${file}: expected ${expectedNames()}`);

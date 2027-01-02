@@ -36,8 +36,9 @@ export class PasswordChangedEmailJob implements JobHandler<EventEnvelope<Payload
       template: 'password_changed',
       locale: contact.locale,
       to: contact.email,
-      render: () =>
+      render: (frame) =>
         renderPasswordChanged({
+          frame,
           locale: contact.locale,
           firstName: contact.confirmedName,
           change: payload.change,

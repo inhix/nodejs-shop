@@ -24,12 +24,14 @@ import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { BackInStockEmailJob } from '../../src/notifications/back-in-stock-email.job.js';
+import { EmailFrames } from '../../src/notifications/email-frames.service.js';
 import { EMAIL_SENDER, EmailSendError } from '../../src/notifications/email-sender.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
 import { LateEmailsJob } from '../../src/notifications/late-emails.job.js';
 import { emailMessages } from '../../src/notifications/notifications.schema.js';
 import { envelopeOf, outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { WorkerModule } from '../../src/worker/worker.module.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -87,6 +89,8 @@ describe('an email when a sold-out variant is back (#751, real Postgres, Redis d
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     worker = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
+      .overrideProvider(EmailFrames)
+      .useValue(TEST_FRAMES)
       .overrideProvider(EMAIL_SENDER)
       .useValue(sender)
       .compile();

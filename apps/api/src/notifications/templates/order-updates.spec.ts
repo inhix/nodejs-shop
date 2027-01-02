@@ -1,6 +1,7 @@
 import type { Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import type { OrderEmailContext } from '../order-emails.service.js';
 import { formatMoney } from './format.js';
 import {
@@ -54,6 +55,7 @@ const order: Order = {
 };
 
 const uk: OrderEmailContext = {
+  frame: TEST_FRAME,
   order,
   locale: 'uk',
   firstName: 'Олена',

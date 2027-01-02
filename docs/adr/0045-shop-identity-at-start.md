@@ -30,6 +30,8 @@ would stay wrong until the next build.
   `SHOP_FILES_DIR`, each optional: `logo` (SVG or PNG), `icon` (PNG or SVG, square) and `share` (JPG or
   PNG). The storefront reads them into memory when it starts. A wrong, too large or unknown file stops
   the start and is named, so a mistyped file name is found by whoever installs the shop.
+- *Added by #821, 2027-01-02:* `email-logo` (PNG), the logo in emails to customers
+  ([ADR 0062](0062-design-of-customer-emails.md)).
 - The logo replaces the name in the header; its text for screen readers is the name. The footer keeps
   the name as text.
 - A shared link shows the product's or category's photo, else the shop's picture. A category without a

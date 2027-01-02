@@ -9,6 +9,7 @@ shop-files/
   logo.svg          or logo.png: in the header, up to 200 KB
   icon.png          or icon.svg: in the browser tab, square, a PNG at least 180 x 180 px, up to 200 KB
   share.jpg         or share.png: for shared links, best 1200 x 630 px, up to 600 KB
+  email-logo.png    the logo in emails to customers, best 480 px wide, up to 200 KB
   legal/
     uk/             offer.md, privacy.md, delivery-payment.md, returns.md, contacts.md
     en/, ru/        the same five
@@ -22,6 +23,16 @@ search engines are not offered it.
 Each picture is optional. Without `legal/` the general texts of this repository are
 shown. With it, all five files are needed in `uk/` and in every other folder that is there; a language
 without a folder shows your Ukrainian texts. A `README.md` for your own notes may stand anywhere.
+
+## The logo in emails
+
+Gmail and Outlook show no SVG, so emails have a logo of their own, `email-logo.png`. Without it they show the
+shop's name as text. It is shown at most 240 x 48 px, so save it twice as large (480 x 96 px) to be sharp on phones.
+Choose a white background, not a transparent one: in dark mode some mail programs put a dark ground behind it.
+The emails load it from the shop's address, so from a shop on your own computer it shows only there.
+
+After a change, send yourself an email, for example by asking for a new password, and look at it on a phone
+and in Outlook.
 
 ## Writing the legal texts
 
@@ -55,7 +66,7 @@ log lists every problem:
 
 ```
 Invalid configuration:
-  - SHOP_FILES_DIR: Logo.svg: expected logo.svg, logo.png, icon.png, icon.svg, share.jpg, share.png
+  - SHOP_FILES_DIR: Logo.svg: expected logo.svg, logo.png, icon.png, icon.svg, share.jpg, share.png, email-logo.png
   - SHOP_FILES_DIR: legal/en/returns.md: is missing, a language needs all its pages
 ```
 

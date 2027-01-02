@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
+import { EmailFrames } from '../../src/notifications/email-frames.service.js';
 import { EMAIL_SENDER, EmailSendError } from '../../src/notifications/email-sender.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
 import {
@@ -39,6 +40,7 @@ import {
 } from '../../src/users/users.events.js';
 import { users } from '../../src/users/users.schema.js';
 import { WorkerModule } from '../../src/worker/worker.module.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -85,6 +87,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       ORDER_TOKEN_KEY,
     });
     app = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
+      .overrideProvider(EmailFrames)
+      .useValue(TEST_FRAMES)
       .overrideProvider(EMAIL_SENDER)
       .useValue(sender)
       .compile();
@@ -493,7 +497,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
 
   it('closes nothing while email is off', async () => {
     const eventId = await unsent(await orderEvent(await order()), 3 * DAY_MS + 60_000);
-    const off = new EmailService(database.db, undefined, undefined);
+    const off = new EmailService(database.db, undefined, undefined, TEST_FRAMES);
 
     await new LateEmailsJob(off, app.get(OutboxService), app.get(EMAIL_JOBS)).handle();
 

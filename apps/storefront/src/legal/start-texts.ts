@@ -7,7 +7,7 @@ import { startHomeText } from '../home/home-text';
 import { startLegalText } from './load-legal';
 import { forAnalytics, titleAndText } from './legal-text';
 import type { LegalPage } from './legal-text';
-import { settingsContacts } from './seller';
+import { settingsContactDetails } from './seller';
 
 /**
  * What the shop shows until an administrator edits it (#734, ADR 0053), for the API at
@@ -22,11 +22,10 @@ export async function startTexts(): Promise<StartTexts> {
   const pages = await Promise.all(
     TEXT_PAGES.map(async (page) => [page, await contentOf(page)] as const),
   );
-  const { sellerPhone = '', sellerEmail = '', sellerHours = '' } = settingsContacts();
   return {
     home: { texts: { uk, en, ru }, printing: true },
     pages: Object.fromEntries(pages) as StartTexts['pages'],
-    contactDetails: { phone: sellerPhone, email: sellerEmail, hours: { uk: sellerHours } },
+    contactDetails: settingsContactDetails(),
   };
 }
 

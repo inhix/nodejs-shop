@@ -2,6 +2,7 @@ import { LOCALES } from '@shop/contracts';
 import type { Locale, Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import type { OrderEmailContext } from '../order-emails.service.js';
 import { renderBackInStock } from './back-in-stock.js';
 import { renderEmailVerification } from './email-verification.js';
@@ -24,6 +25,7 @@ import { renderSecondFactorChanged } from './second-factor-changed.js';
 
 const money = (amount: number) => ({ amount, currency: 'UAH' });
 const AT = '2026-12-24T16:30:00.000Z';
+const frame = TEST_FRAME;
 const PASSWORD_URL = 'https://shop.example/ru/reset-password';
 
 /** Names, places and links in Latin letters, so every Cyrillic word is the shop's own. */
@@ -67,6 +69,7 @@ function order(locale: Locale): OrderEmailContext {
     timeline: [],
   };
   return {
+    frame,
     order: view,
     locale,
     firstName: 'Ann',
@@ -80,7 +83,7 @@ function order(locale: Locale): OrderEmailContext {
 function everyEmail(locale: Locale): RenderedEmail[] {
   const context = order(locale);
   const pending = { ...context.order, status: 'pending_payment' as const };
-  const account = { locale, firstName: 'Ann', at: AT, newPasswordUrl: PASSWORD_URL };
+  const account = { frame, locale, firstName: 'Ann', at: AT, newPasswordUrl: PASSWORD_URL };
   return [
     renderOrderPlaced(context),
     renderOrderPlaced({ ...context, order: pending }),
@@ -101,15 +104,17 @@ function everyEmail(locale: Locale): RenderedEmail[] {
     ),
     renderExcessPayment(context, { amount: 6_900, reason: null }),
     renderBackInStock({
+      frame,
       locale,
       productName: 'Linen',
       attributes: { color: 'blue' },
       productUrl: PASSWORD_URL,
       stopUrl: PASSWORD_URL,
     }),
-    renderEmailVerification({ locale, verifyUrl: PASSWORD_URL }),
-    renderPasswordReset({ locale, firstName: null, resetUrl: PASSWORD_URL }),
+    renderEmailVerification({ frame, locale, verifyUrl: PASSWORD_URL }),
+    renderPasswordReset({ frame, locale, firstName: null, resetUrl: PASSWORD_URL }),
     renderPasswordReset({
+      frame,
       locale,
       firstName: 'Ann',
       resetUrl: PASSWORD_URL,

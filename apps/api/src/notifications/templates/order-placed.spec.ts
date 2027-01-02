@@ -1,6 +1,7 @@
 import type { Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import { escapeHtml, formatLineQuantity, formatMoney } from './format.js';
 import { renderOrderPlaced } from './order-placed.js';
 
@@ -44,6 +45,7 @@ const order: Order = {
 };
 
 const input = {
+  frame: TEST_FRAME,
   order,
   locale: 'uk' as const,
   firstName: 'Олена',
