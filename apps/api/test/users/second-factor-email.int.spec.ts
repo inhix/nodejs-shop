@@ -8,6 +8,7 @@ import { EmailService } from '../../src/notifications/email.service.js';
 import { SecondFactorEmailJob } from '../../src/notifications/second-factor-email.job.js';
 import { AccountContactReader } from '../../src/users/account-contact.reader.js';
 import { users } from '../../src/users/users.schema.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -33,13 +34,18 @@ describe('the email about a second factor change (real Postgres)', () => {
       },
     };
     job = new SecondFactorEmailJob(
-      new EmailService(database.db, sender, {
-        from: { address: 'no-reply@shop.example.ua', name: null },
-        shopName: 'Магазин',
-        replyTo: 'help@shop.example.ua',
-        storefrontUrl: 'https://shop.example.ua',
-        staffAlertEmail: null,
-      }),
+      new EmailService(
+        database.db,
+        sender,
+        {
+          from: { address: 'no-reply@shop.example.ua', name: null },
+          shopName: 'Магазин',
+          replyTo: 'help@shop.example.ua',
+          storefrontUrl: 'https://shop.example.ua',
+          staffAlertEmail: null,
+        },
+        TEST_FRAMES,
+      ),
       new AccountContactReader(database.db),
     );
   });

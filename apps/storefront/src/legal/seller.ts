@@ -1,6 +1,6 @@
 import 'server-only';
 import { DEFAULT_LOCALE, storeContactDetailsSchema } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import type { ContactDetails, Locale } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 
 import { getConfig } from '../config';
@@ -17,6 +17,12 @@ export function settingsContacts(): Contacts {
     ...(config.SELLER_EMAIL === undefined ? {} : { sellerEmail: config.SELLER_EMAIL }),
     ...(config.SELLER_HOURS === undefined ? {} : { sellerHours: config.SELLER_HOURS }),
   };
+}
+
+/** The same as the admin saves them, empty where the settings have nothing. */
+export function settingsContactDetails(): ContactDetails {
+  const { sellerPhone = '', sellerEmail = '', sellerHours = '' } = settingsContacts();
+  return { phone: sellerPhone, email: sellerEmail, hours: { uk: sellerHours } };
 }
 
 /**

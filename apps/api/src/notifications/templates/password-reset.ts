@@ -1,9 +1,12 @@
 import type { Locale } from '@shop/contracts';
 
-import { escapeHtml, greeting, htmlLayout } from './format.js';
+import { greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { button, customerEmail, paragraph, smallPrint } from './layout.js';
+import type { EmailFrame } from './layout.js';
 
 export interface PasswordResetInput {
+  readonly frame: EmailFrame;
   readonly locale: Locale;
   /** `null`: greeted without a name. */
   readonly firstName: string | null;
@@ -62,23 +65,16 @@ const TEXT = {
 export function renderPasswordReset(input: PasswordResetInput): RenderedEmail {
   const texts = TEXT[input.locale];
   const t = input.reason === undefined ? texts : { ...texts, ...texts.ended };
-  const text = [
-    greeting(input.locale, input.firstName),
-    '',
-    t.body,
-    input.resetUrl,
-    '',
-    t.expiry,
-    t.ignore,
-  ].join('\n');
-  const html = htmlLayout(
-    input.locale,
-    t.subject,
-    `<p>${escapeHtml(greeting(input.locale, input.firstName))}</p>
-<p>${escapeHtml(t.body)}</p>
-<p><a href="${escapeHtml(input.resetUrl)}">${escapeHtml(t.button)}</a></p>
-<p>${escapeHtml(t.expiry)}</p>
-<p>${escapeHtml(t.ignore)}</p>`,
-  );
-  return { subject: t.subject, text, html };
+  const hello = greeting(input.locale, input.firstName);
+  return customerEmail(input.frame, input.locale, {
+    subject: t.subject,
+    text: [hello, '', t.body, input.resetUrl, '', t.expiry, t.ignore],
+    html: [
+      paragraph(hello),
+      paragraph(t.body),
+      button(input.resetUrl, t.button),
+      smallPrint(t.expiry),
+      smallPrint(t.ignore),
+    ],
+  });
 }

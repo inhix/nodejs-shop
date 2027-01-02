@@ -43,10 +43,11 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<Payload>>
       to: recipient.email,
       // Late, the person has asked again or moved on; the link would live no longer either.
       link: { requestedAt: data.occurredAt, usefulForMs: RESET_LINK_MS },
-      render: async () => {
+      render: async (frame) => {
         const issued = await this.passwordReset.issueToken(userId);
         if (issued === undefined) throw new Error(`User ${userId} no longer exists`);
         return renderPasswordReset({
+          frame,
           locale: issued.locale,
           firstName: issued.confirmedName,
           reason,

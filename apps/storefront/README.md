@@ -184,6 +184,8 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   checkout's search as you type. Outside locale routing; the query is checked with the
   contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors
   are `{ code }` and never cached.
+- `GET /api/email-frame` (`src/app/api/email-frame/`): the logo, the shop's name in each language and its
+  contacts, for the worker's emails to customers (ADR 0062).
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

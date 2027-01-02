@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import { renderPasswordReset } from './password-reset.js';
 
 describe('password reset email', () => {
   const input = {
+    frame: TEST_FRAME,
     locale: 'uk' as const,
     firstName: 'Олена',
     resetUrl: 'https://shop.example.ua/reset-password#token=abc',

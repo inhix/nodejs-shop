@@ -9,6 +9,7 @@ import { OrdersJobsModule } from '../orders/orders.module.js';
 import { awsTimeouts } from '../platform/aws-timeouts.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { SettingsJobsModule } from '../settings/settings.module.js';
 import { SupportJobsModule } from '../support/support.module.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { BackInStockEmailJob } from './back-in-stock-email.job.js';
@@ -24,6 +25,7 @@ import { StaffPasswordAlertJob } from './staff-password-alert.job.js';
 import { SecondFactorEmailJob } from './second-factor-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
+import { EmailFrames } from './email-frames.service.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
 import type { EmailSettings } from './email.service.js';
 import { GUEST_TOKEN_OPENER, OrderEmails } from './order-emails.service.js';
@@ -128,9 +130,16 @@ export class NotificationsJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: NotificationsJobsModule,
-      imports: [BackInStockModule, OrdersJobsModule, SupportJobsModule, UsersJobsModule],
+      imports: [
+        BackInStockModule,
+        OrdersJobsModule,
+        SettingsJobsModule.forRoot(config),
+        SupportJobsModule,
+        UsersJobsModule,
+      ],
       providers: [
         ...EVENT_EMAIL_JOBS,
+        EmailFrames,
         EmailService,
         OrderEmails,
         StaffAlerts,

@@ -9,6 +9,7 @@ import { AccountContactReader } from '../users/account-contact.reader.js';
 import { EmailService } from './email.service.js';
 import type { SendOutcome } from './email.service.js';
 import type { RenderedEmail } from './templates/format.js';
+import type { EmailFrame } from './templates/layout.js';
 
 /** Injection token: opens the sealed guest order tokens (the API's `ORDER_TOKEN_KEY`). */
 export const GUEST_TOKEN_OPENER = Symbol('GUEST_TOKEN_OPENER');
@@ -36,6 +37,7 @@ export type OrderEmailTemplate = keyof typeof TRUE_IN;
 
 /** What every customer order email knows (ADR 0023). */
 export interface OrderEmailContext {
+  readonly frame: EmailFrame;
   readonly order: Order;
   readonly locale: Locale;
   /** `null` unless the address is confirmed (`isConfirmed`). */
@@ -95,7 +97,7 @@ export class OrderEmails {
         : this.sealer.open(found.sealedToken.sealed, found.sealedToken.context);
     const base = storefrontLink(storefront, found.locale, `/orders/${found.order.id}`);
     const confirmed = await this.isConfirmed(found);
-    const context: OrderEmailContext = {
+    const context: Omit<OrderEmailContext, 'frame'> = {
       order: found.order,
       locale: found.locale,
       firstName: confirmed ? found.firstName : null,
@@ -108,7 +110,7 @@ export class OrderEmails {
       template,
       locale: found.locale,
       to: found.email,
-      render: () => render(context),
+      render: (frame) => render({ ...context, frame }),
     });
   }
 

@@ -1,11 +1,13 @@
 import { LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import { SECOND_FACTOR_CHANGES } from '../../users/users.events.js';
 import { renderSecondFactorChanged } from './second-factor-changed.js';
 
 describe('second factor email', () => {
   const input = {
+    frame: TEST_FRAME,
     locale: 'uk' as const,
     firstName: 'Олена',
     change: 'enabled' as const,

@@ -10,7 +10,10 @@ import type { Database } from '../database/drizzle.js';
 import { EMAIL_SENDER, EmailSendError } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { emailMessages } from './notifications.schema.js';
+import { EmailFrames } from './email-frames.service.js';
+import type { EmailFrameSource } from './email-frames.service.js';
 import type { RenderedEmail } from './templates/format.js';
+import type { EmailFrame } from './templates/layout.js';
 
 /** Who the shop's emails come from (ADR 0023). */
 export interface EmailSettings {
@@ -40,9 +43,10 @@ export interface EmailToSend {
   readonly replyTo?: string;
   /**
    * Called only when the email is really sent (never for one already sent), so a template can
-   * create what it carries, e.g. a verification token, at that moment (#267).
+   * create what it carries, e.g. a verification token, at that moment (#267). `frame`: what
+   * surrounds an email to a customer (ADR 0062); one to staff stays plain.
    */
-  readonly render: () => RenderedEmail | Promise<RenderedEmail>;
+  readonly render: (frame: EmailFrame) => RenderedEmail | Promise<RenderedEmail>;
   /**
    * For an email with a one-time link somebody is waiting for: it is not sent once the request
    * is older than this, nor when a newer email of its kind exists, whose link it would replace.
@@ -123,6 +127,7 @@ export class EmailService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender | undefined,
     @Inject(EMAIL_SETTINGS) private readonly settings: EmailSettings | undefined,
+    @Inject(EmailFrames) private readonly frames: EmailFrameSource,
   ) {}
 
   /** The storefront's address, for building links; undefined when email is off. */
@@ -188,7 +193,8 @@ export class EmailService {
     const context = { emailId: row.id, template: email.template, recipientHash: hash };
     let messageId: string;
     try {
-      const rendered = await email.render();
+      const frame = await this.frames.frameFor(email.locale, this.settings);
+      const rendered = await email.render(frame);
       ({ messageId } = await this.sender.send({
         from: this.settings.from,
         replyTo: email.replyTo ?? this.settings.replyTo,

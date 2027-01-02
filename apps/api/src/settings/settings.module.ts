@@ -55,3 +55,20 @@ export class SettingsModule {
     };
   }
 }
+
+/** For the worker: the shop's contacts, under its emails (ADR 0062). */
+@Module({})
+export class SettingsJobsModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: SettingsJobsModule,
+      providers: [
+        SettingsStore,
+        ContactDetailsService,
+        StartTextsReader,
+        { provide: START_TEXTS_SOURCE, useValue: config.STOREFRONT_URL },
+      ],
+      exports: [ContactDetailsService],
+    };
+  }
+}

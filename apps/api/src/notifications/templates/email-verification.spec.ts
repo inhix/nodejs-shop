@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { TEST_FRAME } from '../../../test/support/email-frame.js';
 import { renderEmailVerification } from './email-verification.js';
 
 describe('verification email (#267)', () => {
   const input = {
+    frame: TEST_FRAME,
     locale: 'uk' as const,
     verifyUrl: 'https://shop.example.ua/verify-email#token=abc',
   };

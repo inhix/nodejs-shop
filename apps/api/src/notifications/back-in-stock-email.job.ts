@@ -44,8 +44,9 @@ export class BackInStockEmailJob implements JobHandler<EventEnvelope<Payload>> {
       template: 'back_in_stock',
       locale,
       to: email,
-      render: () =>
+      render: (frame) =>
         renderBackInStock({
+          frame,
           ...notice,
           productUrl: storefrontLink(
             storefront,

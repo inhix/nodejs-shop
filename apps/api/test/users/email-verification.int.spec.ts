@@ -18,6 +18,7 @@ import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { EmailVerificationService } from '../../src/users/email-verification.service.js';
 import { users } from '../../src/users/users.schema.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { composeImage } from '../support/images.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -62,13 +63,18 @@ describe('email verification (real Postgres and Redis)', () => {
   beforeEach(() => {
     sender = new FakeSender();
     job = new EmailVerificationJob(
-      new EmailService(database.db, sender, {
-        from: { address: 'no-reply@shop.example.ua', name: null },
-        shopName: 'Магазин',
-        replyTo: 'help@shop.example.ua',
-        storefrontUrl: STOREFRONT,
-        staffAlertEmail: null,
-      }),
+      new EmailService(
+        database.db,
+        sender,
+        {
+          from: { address: 'no-reply@shop.example.ua', name: null },
+          shopName: 'Магазин',
+          replyTo: 'help@shop.example.ua',
+          storefrontUrl: STOREFRONT,
+          staffAlertEmail: null,
+        },
+        TEST_FRAMES,
+      ),
       app.get(EmailVerificationService),
     );
   });

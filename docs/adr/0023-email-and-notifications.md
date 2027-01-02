@@ -347,3 +347,8 @@ above:
 - **Only the worker may send,** and only from `EMAIL_FROM`.
 - **The account stays in SES's sandbox:** 200 emails a day, to confirmed addresses only.
 - *Not tried on AWS yet:* step 8k (#589).
+
+### The shop's design (#821, approved 2027-01-02)
+
+*Amended by #821, 2027-01-02:* emails to customers have the shop's logo, colours and contacts, see
+[ADR 0062](0062-design-of-customer-emails.md). Still plain TypeScript functions, still with a text part.

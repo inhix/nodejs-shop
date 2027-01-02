@@ -60,6 +60,7 @@ import { TokenSealer } from '../../src/platform/sealed-token.js';
 import { newSecretToken } from '../../src/platform/secret-token.js';
 import { AccountContactReader } from '../../src/users/account-contact.reader.js';
 import { users } from '../../src/users/users.schema.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate } from '../support/locks.js';
 import { positionKey, reachablePositions } from '../support/order-states.js';
@@ -131,6 +132,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
               staffAlertEmail: 'staff@shop.example.ua',
             }
           : undefined,
+        TEST_FRAMES,
       ),
       app.get(OrdersService),
       sealer,
@@ -814,13 +816,18 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
   describe('staff alerts (#265)', () => {
     const alerts = () =>
       new StaffAlerts(
-        new EmailService(database.db, sender, {
-          from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
-          shopName: 'Магазин',
-          replyTo: 'help@shop.example.ua',
-          storefrontUrl: STOREFRONT,
-          staffAlertEmail: 'staff@shop.example.ua',
-        }),
+        new EmailService(
+          database.db,
+          sender,
+          {
+            from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+            shopName: 'Магазин',
+            replyTo: 'help@shop.example.ua',
+            storefrontUrl: STOREFRONT,
+            staffAlertEmail: 'staff@shop.example.ua',
+          },
+          TEST_FRAMES,
+        ),
         app.get(OrdersService),
       );
 
@@ -1135,13 +1142,18 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {
       const order = await placed();
       const quiet = new StaffAlerts(
-        new EmailService(database.db, sender, {
-          from: { address: 'no-reply@shop.example.ua', name: null },
-          shopName: 'Магазин',
-          replyTo: 'help@shop.example.ua',
-          storefrontUrl: STOREFRONT,
-          staffAlertEmail: null,
-        }),
+        new EmailService(
+          database.db,
+          sender,
+          {
+            from: { address: 'no-reply@shop.example.ua', name: null },
+            shopName: 'Магазин',
+            replyTo: 'help@shop.example.ua',
+            storefrontUrl: STOREFRONT,
+            staffAlertEmail: null,
+          },
+          TEST_FRAMES,
+        ),
         app.get(OrdersService),
       );
 

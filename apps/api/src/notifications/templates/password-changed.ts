@@ -1,10 +1,13 @@
 import type { Locale } from '@shop/contracts';
 
 import type { PasswordChange } from '../../users/users.events.js';
-import { escapeHtml, formatKyivTime, greeting, htmlLayout } from './format.js';
+import { formatKyivTime, greeting } from './format.js';
 import type { RenderedEmail } from './format.js';
+import { button, customerEmail, paragraph } from './layout.js';
+import type { EmailFrame } from './layout.js';
 
 export interface PasswordChangedInput {
+  readonly frame: EmailFrame;
   readonly locale: Locale;
   /** `null`: greeted without a name. */
   readonly firstName: string | null;
@@ -75,27 +78,16 @@ export function renderPasswordChanged(input: PasswordChangedInput): RenderedEmai
   const body = t.changes[input.change];
   const hello = greeting(input.locale, input.firstName);
   const when = t.when(formatKyivTime(input.at, input.locale));
-  const text = [
-    hello,
-    '',
-    body,
-    when,
-    '',
-    t.wasYou,
-    '',
-    t.notYou,
-    input.newPasswordUrl,
-    '',
-    t.help,
-  ].join('\n');
-  const html = htmlLayout(
-    input.locale,
-    t.subject,
-    `<p>${escapeHtml(hello)}</p>
-<p>${escapeHtml(body)}<br>${escapeHtml(when)}</p>
-<p>${escapeHtml(t.wasYou)}</p>
-<p>${escapeHtml(t.notYou)}<br><a href="${escapeHtml(input.newPasswordUrl)}">${escapeHtml(t.button)}</a></p>
-<p>${escapeHtml(t.help)}</p>`,
-  );
-  return { subject: t.subject, text, html };
+  return customerEmail(input.frame, input.locale, {
+    subject: t.subject,
+    text: [hello, '', body, when, '', t.wasYou, '', t.notYou, input.newPasswordUrl, '', t.help],
+    html: [
+      paragraph(hello),
+      paragraph(`${body}\n${when}`),
+      paragraph(t.wasYou),
+      paragraph(t.notYou),
+      button(input.newPasswordUrl, t.button),
+      paragraph(t.help),
+    ],
+  });
 }

@@ -24,6 +24,7 @@ import { PasswordResetService } from '../../src/users/password-reset.service.js'
 import { SESSION_STORE } from '../../src/users/session.store.js';
 import type { SessionStore } from '../../src/users/session.store.js';
 import { sessions, users } from '../../src/users/users.schema.js';
+import { TEST_FRAMES } from '../support/email-frame.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
 import { composeImage } from '../support/images.js';
@@ -74,13 +75,18 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
   beforeEach(() => {
     sender = new FakeSender();
     job = new PasswordResetEmailJob(
-      new EmailService(database.db, sender, {
-        from: { address: 'no-reply@shop.example.ua', name: null },
-        shopName: 'Магазин',
-        replyTo: 'help@shop.example.ua',
-        storefrontUrl: STOREFRONT,
-        staffAlertEmail: null,
-      }),
+      new EmailService(
+        database.db,
+        sender,
+        {
+          from: { address: 'no-reply@shop.example.ua', name: null },
+          shopName: 'Магазин',
+          replyTo: 'help@shop.example.ua',
+          storefrontUrl: STOREFRONT,
+          staffAlertEmail: null,
+        },
+        TEST_FRAMES,
+      ),
       app.get(PasswordResetService),
     );
   });

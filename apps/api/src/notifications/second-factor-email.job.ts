@@ -36,8 +36,9 @@ export class SecondFactorEmailJob implements JobHandler<EventEnvelope<Payload>> 
       template: 'second_factor_changed',
       locale: contact.locale,
       to: contact.email,
-      render: () =>
+      render: (frame) =>
         renderSecondFactorChanged({
+          frame,
           locale: contact.locale,
           firstName: contact.confirmedName,
           change: payload.change,
