@@ -200,6 +200,10 @@ import {
   storeInfoLineSchema,
 } from './settings/info-line.js';
 import {
+  adminOpeningHoursSchema,
+  saveOpeningHoursRequestSchema,
+} from './settings/opening-hours.js';
+import {
   adminLanguagesSchema,
   saveLanguagesRequestSchema,
   storeLanguagesSchema,
@@ -1954,6 +1958,39 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: adminInfoLineSchema } },
         },
         '400': badRequest('Invalid body; a link to another site with `not_shop_page`.'),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/opening-hours': {
+    get: {
+      operationId: 'getOpeningHours',
+      tags: ['admin'],
+      summary: 'When staff answer customers (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: '`hours` is null before the first save.',
+          content: { 'application/json': { schema: adminOpeningHoursSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    put: {
+      operationId: 'saveOpeningHours',
+      tags: ['admin'],
+      summary: 'Save when staff answer customers (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveOpeningHoursRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminOpeningHoursSchema } },
+        },
+        '400': badRequest('Invalid body.'),
         '401': unauthenticated,
         '403': forbidden,
         '409': problem('Changed since `version` was read (`stale_version`).'),

@@ -1403,6 +1403,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/opening-hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When staff answer customers (permission `settings:write`) */
+        get: operations["getOpeningHours"];
+        /** Save when staff answer customers (permission `settings:write`) */
+        put: operations["saveOpeningHours"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/discount-codes": {
         parameters: {
             query?: never;
@@ -2673,6 +2691,32 @@ export interface components {
             en?: string;
             ru?: string;
         };
+        SaveOpeningHoursRequest: {
+            version: components["schemas"]["Version"];
+            hours: components["schemas"]["OpeningHours"];
+        };
+        OpeningHours: {
+            week: {
+                mon: components["schemas"]["WorkingTime"] | null;
+                tue: components["schemas"]["WorkingTime"] | null;
+                wed: components["schemas"]["WorkingTime"] | null;
+                thu: components["schemas"]["WorkingTime"] | null;
+                fri: components["schemas"]["WorkingTime"] | null;
+                sat: components["schemas"]["WorkingTime"] | null;
+                sun: components["schemas"]["WorkingTime"] | null;
+            };
+            daysOff: components["schemas"]["DaysOff"][];
+        };
+        WorkingTime: {
+            opens: string;
+            closes: string;
+        };
+        DaysOff: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
         CreateDiscountCodeRequest: {
             code: string;
             value: components["schemas"]["DiscountValue"];
@@ -3805,6 +3849,10 @@ export interface components {
             shown: boolean;
             text: components["schemas"]["InfoLineText"] | null;
             link: string | null;
+            version: components["schemas"]["Version"];
+        };
+        AdminOpeningHours: {
+            hours: components["schemas"]["OpeningHours"] | null;
             version: components["schemas"]["Version"];
         };
         AdminDiscountCodeList: {
@@ -10852,6 +10900,166 @@ export interface operations {
                 };
             };
             /** @description Invalid body; a link to another site with `not_shop_page`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Changed since `version` was read (`stale_version`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getOpeningHours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `hours` is null before the first save. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOpeningHours"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    saveOpeningHours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOpeningHoursRequest"];
+            };
+        };
+        responses: {
+            /** @description As stored. The same again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOpeningHours"];
+                };
+            };
+            /** @description Invalid body. */
             400: {
                 headers: {
                     [name: string]: unknown;

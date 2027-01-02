@@ -21,6 +21,7 @@ export const SETTING_KEYS = [
   'languages_off',
   'contact_details',
   'info_line',
+  'opening_hours',
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
