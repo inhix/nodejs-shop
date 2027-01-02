@@ -41,7 +41,8 @@ Production refuses to start with the development keys.
 - **`ORDER_TOKEN_KEY`:** move the old value to `ORDER_TOKEN_KEY_PREVIOUS`, set a new one
   (`openssl rand -base64 32`), and remove the previous one a day later: sealed tokens are kept for
   24 hours. The key that counts popular searches is derived from it, so after a change a visitor's
-  repeated search may be counted once more (ADR 0035).
+  repeated search may be counted once more (ADR 0035), and links to review an order, sent before
+  it, stop proving the purchase once the previous key is gone (ADR 0059).
 - **`SECOND_FACTOR_KEY`:** the runbook has the steps and a command that says when the previous key can
   go.
 
@@ -111,6 +112,7 @@ the API's log drops query strings and the load balancer's must too (Phase 8).
 | Visits and steps to an order: page, browser, approximate place, a code for the visitor that changes monthly; no IP address | Internal | Umami's own database (ADR 0047) | One year, by a job on the server (#676) |
 | Request log: time, path, status, IP, IDs | Personal | standard output | Decided with the log storage in Phase 8 |
 | Photos of products | Public | object storage | Hidden data such as the place is removed before upload (ADR 0015) |
+| Reviews | Personal: name, email, what they bought | `product_reviews` | Only name, stars and text are shown, after staff allowed them. Refused ones are deleted after 90 days; a deleted account's keep neither name nor email (ADR 0059) |
 | Photos from customers | Personal until staff allow them | a private bucket, then the public one | Drawn anew, so nothing hidden in the file is left; staff see them through the API only (ADR 0060) |
 
 Card numbers never reach the shop: customers type them on monobank's or LiqPay's page. What the

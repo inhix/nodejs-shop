@@ -25,6 +25,7 @@ export const MODULES = [
   'notifications',
   'settings',
   'support',
+  'feedback',
   // Shared infrastructure (audit log, outbox): its tables are written only through its services.
   'platform',
 ];
@@ -54,6 +55,7 @@ export const MODULE_TABLES = {
   ],
   checkout: ['cod_blocks', 'discount_codes', 'discount_redemptions'],
   fiscalization: ['fiscal_receipts'],
+  feedback: ['product_reviews', 'review_photos'],
   inventory: ['inventory_reservations', 'stock_levels'],
   notifications: ['email_messages'],
   orders: ['order_items', 'order_staff_notes', 'order_status_history', 'orders'],

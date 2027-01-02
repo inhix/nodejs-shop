@@ -10,6 +10,7 @@ import { AssistantModule } from './assistant/assistant.module.js';
 import type { AppConfig } from './config/config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { pinoOptions } from './logging/pino-options.js';
+import { FeedbackModule } from './feedback/feedback.module.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CartModule } from './cart/cart.module.js';
@@ -64,6 +65,7 @@ export class AppModule {
         ShippingModule.forRoot(config),
         SettingsModule.forRoot(config),
         SupportModule,
+        FeedbackModule.forRoot(config),
         AssistantModule.forRoot(config, checkout),
       ],
       controllers: [HealthController],

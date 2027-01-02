@@ -239,6 +239,20 @@ export const RATE_LIMITS = {
     windowMs: 24 * 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /** Reviews from one IP (#822): a person checks each of them. */
+  reviewsPerIp: {
+    scope: 'review-ip',
+    limit: 10,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /** Photos for reviews from one IP (ADR 0060): two for each review, and some sent again. */
+  reviewPhotosPerIp: {
+    scope: 'review-photo-ip',
+    limit: 30,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
   /**
    * Questions to the staff's helper (#549, decision 3): each one costs money. In memory while
    * Redis is down, so an outage does not lift the limit.

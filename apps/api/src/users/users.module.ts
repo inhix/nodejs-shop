@@ -7,6 +7,7 @@ import type { AppConfig } from '../config/config.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { BackInStockModule } from '../catalog/back-in-stock.module.js';
 import { CartModule } from '../cart/cart.module.js';
+import { ReviewErasureModule } from '../feedback/feedback.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { AccountIdReader } from './account-id.reader.js';
@@ -35,8 +36,9 @@ import { StaffNamesReader } from './staff-names.reader.js';
  * deny-by-default guard (ADR 0013).
  */
 @Module({
-  // Deleting an account empties its cart, asks about its orders (#597) and ends its waiting (#751).
-  imports: [BackInStockModule, CartModule, OrdersModule],
+  // Deleting an account empties its cart, asks about its orders (#597), ends its waiting (#751)
+  // and takes its name off reviews (#822).
+  imports: [BackInStockModule, CartModule, OrdersModule, ReviewErasureModule],
   controllers: [AuthController, AccountController, SecondFactorController, AdminUsersController],
   providers: [
     AccountDeletionService,

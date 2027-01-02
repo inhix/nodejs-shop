@@ -73,6 +73,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0054](0054-language-of-the-admin.md) | The admin in Ukrainian and Russian, each staff member's own choice | Accepted |
 | [0055](0055-back-in-stock-emails.md) | An email when a sold-out variant is back | Accepted |
 | [0056](0056-sale-prices.md) | Sale prices that start and end by themselves | Accepted |
+| [0059](0059-product-reviews.md) | Reviews: anybody may write one, staff check each, and only a proven purchase has the badge | Accepted |
 | [0060](0060-photos-from-customers.md) | Photos from customers wait in a private bucket and are drawn anew | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

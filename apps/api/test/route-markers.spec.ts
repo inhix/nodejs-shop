@@ -196,6 +196,8 @@ describe('route markers', () => {
           if (refusesUnknownKeys(schema)) problems.push(`${route}: strict now, drop the exemption`);
           continue;
         }
+        // The file itself (#822): it has no keys.
+        if (schema.safeParse(new Uint8Array()).success) continue;
         if (!refusesUnknownKeys(schema)) {
           problems.push(`${route}: the ${source} schema accepts unknown keys`);
         }
@@ -288,6 +290,9 @@ describe('route markers', () => {
       'AdminLanguagesController.get': 'settings:write',
       'AdminLanguagesController.save': 'settings:write',
       'StoreLanguagesController.get': 'public',
+      'StoreReviewsController.ofOrder': 'public',
+      'StoreReviewsController.send': 'public',
+      'StoreReviewsController.sendPhoto': 'public',
       'StoreSupportController.send': 'public',
       'AdminOrdersController.get': 'orders:read',
       'AdminOrdersController.list': 'orders:read',
