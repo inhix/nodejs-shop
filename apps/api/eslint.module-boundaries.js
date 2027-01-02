@@ -61,7 +61,7 @@ export const MODULE_TABLES = {
   platform: ['audit_log', 'outbox_events'],
   shipping: ['delivery_cities', 'pickup_points', 'shipments'],
   settings: ['page_versions', 'shop_settings'],
-  support: ['support_messages'],
+  support: ['support_messages', 'support_requests'],
   users: ['second_factor_recovery_codes', 'second_factors', 'sessions', 'users'],
 };
 

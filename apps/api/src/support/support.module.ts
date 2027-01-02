@@ -1,13 +1,17 @@
 import { Module } from '@nestjs/common';
 
+import { UsersModule } from '../users/users.module.js';
+import { AdminSupportController } from './admin-support.controller.js';
 import { StoreSupportController } from './store-support.controller.js';
 import { SupportMessagesService } from './support-messages.service.js';
+import { SupportRequestsService } from './support-requests.service.js';
 import { SupportRetentionJob } from './support-retention.job.js';
 
-/** Customers writing to the shop (ADR 0049): the form on the contacts page for now. */
+/** Customers writing to the shop (ADR 0049), and staff working through it (ADR 0057). */
 @Module({
-  controllers: [StoreSupportController],
-  providers: [SupportMessagesService],
+  imports: [UsersModule],
+  controllers: [StoreSupportController, AdminSupportController],
+  providers: [SupportMessagesService, SupportRequestsService],
 })
 export class SupportModule {}
 

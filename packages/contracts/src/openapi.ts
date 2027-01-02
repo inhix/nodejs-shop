@@ -228,6 +228,13 @@ import {
 } from './settings/pages.js';
 import { backInStockRequestSchema, stopBackInStockRequestSchema } from './catalog/back-in-stock.js';
 import { supportMessageRequestSchema } from './support/support-messages.js';
+import {
+  changeSupportRequestSchema,
+  supportRequestCountSchema,
+  supportRequestListQuerySchema,
+  supportRequestListSchema,
+  supportRequestSchema,
+} from './support/support-requests.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
   assistantAnswerSchema,
@@ -1993,6 +2000,82 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': badRequest('Invalid body.'),
         '401': unauthenticated,
         '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/support-requests': {
+    get: {
+      operationId: 'listSupportRequests',
+      tags: ['admin'],
+      summary: 'What customers sent (permission `support:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: supportRequestListQuerySchema },
+      responses: {
+        '200': {
+          description: 'Open ones, the longest waiting first; done ones, the newest first.',
+          content: { 'application/json': { schema: supportRequestListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/support-requests/count': {
+    get: {
+      operationId: 'countSupportRequests',
+      tags: ['admin'],
+      summary: 'How many requests nobody has taken (permission `support:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The number.',
+          content: { 'application/json': { schema: supportRequestCountSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/support-requests/{id}': {
+    get: {
+      operationId: 'getSupportRequest',
+      tags: ['admin'],
+      summary: 'One request with what the customer wrote (permission `support:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The request.',
+          content: { 'application/json': { schema: supportRequestSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such request, or deleted after its 90 days (`not_found`).'),
+      },
+    },
+  },
+  '/admin/support-requests/{id}/status': {
+    put: {
+      operationId: 'changeSupportRequest',
+      tags: ['admin'],
+      summary: 'Take, finish or give back a request (permission `support:write`)',
+      description:
+        'Whoever takes or finishes it becomes its person, also in a colleague’s place. The customer is told nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: changeSupportRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The request as it is now. The same again changes nothing.',
+          content: { 'application/json': { schema: supportRequestSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such request (`not_found`).'),
         '409': problem('Changed since `version` was read (`stale_version`).'),
       },
     },
