@@ -8,6 +8,7 @@ import { orders } from './articles/orders.js';
 import { pages } from './articles/pages.js';
 import { products } from './articles/products.js';
 import { reports } from './articles/reports.js';
+import { requests } from './articles/requests.js';
 import { searches } from './articles/searches.js';
 import { settings } from './articles/settings.js';
 import { start } from './articles/start.js';
@@ -23,6 +24,7 @@ import { orders as ordersRu } from './articles/ru/orders.js';
 import { pages as pagesRu } from './articles/ru/pages.js';
 import { products as productsRu } from './articles/ru/products.js';
 import { reports as reportsRu } from './articles/ru/reports.js';
+import { requests as requestsRu } from './articles/ru/requests.js';
 import { searches as searchesRu } from './articles/ru/searches.js';
 import { settings as settingsRu } from './articles/ru/settings.js';
 import { start as startRu } from './articles/ru/start.js';
@@ -41,6 +43,7 @@ export const STAFF_GUIDE: Readonly<Record<GuideLanguage, readonly GuideArticle[]
     money,
     waybills,
     attention,
+    requests,
     products,
     stock,
     categories,
@@ -58,6 +61,7 @@ export const STAFF_GUIDE: Readonly<Record<GuideLanguage, readonly GuideArticle[]
     moneyRu,
     waybillsRu,
     attentionRu,
+    requestsRu,
     productsRu,
     stockRu,
     categoriesRu,

@@ -7,11 +7,18 @@ import type { ReactNode } from 'react';
 
 import { attentionHref } from '../attention/attention-view';
 import { ordersHref } from '../orders/list-query';
+import { requestsHref } from '../requests/requests-view';
 import { waybillsHref } from '../waybills/waybills-view';
 import { StockList } from './stock-list';
 
+interface OverviewProps {
+  overview: AdminOverview;
+  /** Customers' requests nobody has taken; `null` when they could not be counted. */
+  requests: number | null;
+}
+
 /** Today's sales (administrators), the work waiting, the problems, and what is running out. */
-export function Overview({ overview }: { overview: AdminOverview }) {
+export function Overview({ overview, requests }: OverviewProps) {
   const t = useTranslations('Overview');
   const locale = useLocale();
   const { orders, waybills, problems, stock, today } = overview;
@@ -24,6 +31,7 @@ export function Overview({ overview }: { overview: AdminOverview }) {
     },
     { key: 'noWaybill', count: waybills.none, href: waybillsHref({ view: 'none' }) },
     { key: 'ready', count: waybills.ready, href: waybillsHref({ view: 'ready' }) },
+    { key: 'requests', count: requests ?? '–', href: requestsHref({ state: 'open' }) },
   ] as const;
   const trouble = [
     {
@@ -48,7 +56,7 @@ export function Overview({ overview }: { overview: AdminOverview }) {
         </Section>
       )}
       <Section id="work" title={t('work.title')}>
-        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {work.map(({ key, count, href }) => (
             <li key={key}>
               <Link

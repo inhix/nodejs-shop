@@ -33,12 +33,12 @@ const LINEN: OverviewVariant = {
 };
 
 /** The page's text, with spaces between its parts, and where its links go. */
-function show(overview: Partial<AdminOverview>) {
+function show(overview: Partial<AdminOverview>, requests: number | null = 3) {
   const html = renderToStaticMarkup(
     createElement(NextIntlClientProvider, {
       locale: 'uk',
       messages,
-      children: createElement(Overview, { overview: { ...NOTHING, ...overview } }),
+      children: createElement(Overview, { overview: { ...NOTHING, ...overview }, requests }),
     }),
   );
   return {
@@ -59,7 +59,15 @@ describe('Overview', () => {
       '/orders?status=confirmed',
       '/waybills',
       '/waybills?view=ready',
+      '/requests',
     ]);
+  });
+
+  it('shows how many requests nobody has taken, and the rest also when they cannot be counted', () => {
+    const counted = show({}).text;
+    expect(counted).toContain(`3 ${messages.Overview.work.requests}`);
+    const unknown = show({}, null).text;
+    expect(unknown).toContain(`– ${messages.Overview.work.requests}`);
   });
 
   it('links each problem to its list, and leaves out those that are not there', () => {
@@ -67,7 +75,7 @@ describe('Overview', () => {
       waybills: { none: 0, ready: 0, attention: 2 },
       problems: { ...NOTHING.problems, refund_refused: 1, receipt_failed: 3 },
     });
-    expect(links.slice(4)).toEqual([
+    expect(links.slice(5)).toEqual([
       '/attention',
       '/waybills?view=attention',
       '/orders?view=all&problem=refund_refused',
