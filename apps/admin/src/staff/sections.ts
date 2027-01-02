@@ -4,6 +4,7 @@ import type { Role } from '@shop/contracts';
 const SECTIONS = [
   { key: 'overview', href: '/' },
   { key: 'attention', href: '/attention' },
+  { key: 'requests', href: '/requests' },
   { key: 'orders', href: '/orders' },
   { key: 'products', href: '/products' },
   { key: 'categories', href: '/categories' },

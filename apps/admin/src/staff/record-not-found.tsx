@@ -6,6 +6,7 @@ const LISTS = {
   product: '/products',
   category: '/categories',
   discount: '/discounts',
+  request: '/requests',
   user: '/users',
   help: '/help',
 } as const;

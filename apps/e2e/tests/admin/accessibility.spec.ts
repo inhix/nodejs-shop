@@ -33,6 +33,8 @@ test('every page', async ({ browser, administrator }, testInfo) => {
   await checkPages(await context.newPage(), testInfo, {
     '/': 'Огляд',
     '/attention': 'Потребують уваги',
+    '/requests': 'Звернення',
+    '/requests?state=done': 'Звернення',
     '/orders': 'Замовлення',
     '/orders?view=all': 'Замовлення',
     [orderPage()]: /^Замовлення №\d+$/,
