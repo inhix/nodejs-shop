@@ -11,7 +11,8 @@ import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { productImages } from './catalog.schema.js';
 import { conflict } from './editing.js';
-import { hasImageSignature, imageKey, keyContentType, SIGNATURE_LENGTH } from './images.js';
+import { hasImageSignature, SIGNATURE_LENGTH } from '../platform/storage/image-files.js';
+import { imageKey, keyContentType } from './images.js';
 import type { ImageFolder } from './images.js';
 import { forgetPhotoSizes } from './photo-sizes.js';
 

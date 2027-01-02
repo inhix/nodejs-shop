@@ -66,6 +66,12 @@ module "images" {
   indexable    = true
 }
 
+module "private_photos" {
+  source = "../modules/private-photos"
+
+  name = "${var.project_name}-production"
+}
+
 # Made once by infra/registry and infra/secrets, which outlive this environment.
 data "aws_ecr_repository" "this" {
   for_each = toset(["api", "storefront", "admin"])
@@ -100,6 +106,10 @@ module "services" {
     name       = module.images.bucket
     arn        = module.images.bucket_arn
     upload_url = module.images.upload_url
+  }
+  private_bucket = {
+    name = module.private_photos.bucket
+    arn  = module.private_photos.bucket_arn
   }
   images_url = module.images.url
 

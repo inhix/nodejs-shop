@@ -1,5 +1,11 @@
-/** Injection token for the app's `ObjectStorage`. */
+/** Injection token for the app's `ObjectStorage`: pictures everybody may see. */
 export const OBJECT_STORAGE = Symbol('OBJECT_STORAGE');
+
+/**
+ * Injection token for the `FileStorage` nobody can read from outside (ADR 0060), `undefined` without
+ * `S3_PRIVATE_BUCKET`. Use it through `PrivatePhotos`.
+ */
+export const PRIVATE_STORAGE = Symbol('PRIVATE_STORAGE');
 
 /** What an upload form lets the browser send (ADR 0015). The storage enforces it, not us. */
 export interface UploadPolicy {
@@ -28,12 +34,10 @@ export interface ListedObject {
 }
 
 /**
- * Files the app keeps outside the database (product images). Business code depends on this
- * interface, never on S3, so tests and other providers can stand in (ADR 0015).
+ * Files the app keeps outside the database. Business code depends on this interface, never on S3,
+ * so tests and other providers can stand in (ADR 0015).
  */
-export interface ObjectStorage {
-  /** A form that uploads one file straight to `key`, within the policy's limits. */
-  presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload>;
+export interface FileStorage {
   /** The object's size and type, or undefined when there is none. */
   head(key: string): Promise<StoredObject | undefined>;
   /** The whole object; undefined when there is none. */
@@ -54,6 +58,12 @@ export interface ObjectStorage {
   copy(sourceKey: string, targetKey: string): Promise<void>;
   /** Deletes the object; deleting a missing object succeeds. */
   delete(key: string): Promise<void>;
+}
+
+/** Files customers load by their address: photos of products and categories. */
+export interface ObjectStorage extends FileStorage {
+  /** A form that uploads one file straight to `key`, within the policy's limits. */
+  presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload>;
   /** Where customers load the object from (CloudFront in AWS). */
   publicUrl(key: string): string;
 }
